@@ -1,0 +1,31 @@
+# Local datasets and saved training state
+data/
+checkpoints/
+*.ckpt
+*.pt
+*.pth
+*.safetensors
+!/assignment1-basics/tests/fixtures/**/*.pt
+
+# Generated documents and TeX intermediates
+/output/
+*.aux
+*.fls
+*.fdb_latexmk
+*.log
+*.synctex.gz
+
+# Local environments, caches, and machine settings
+.DS_Store
+.env
+.env.*
+!.env.example
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+/.agents/
+/.codex/
+/.aws/

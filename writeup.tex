@@ -1,0 +1,460 @@
+\documentclass[11pt]{article}
+
+\usepackage[margin=1in]{geometry}
+\usepackage{amsmath, amssymb}
+\usepackage{enumitem}
+\usepackage{hyperref}
+\usepackage{pgfplots}
+\pgfplotsset{compat=1.18}
+
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{6pt}
+
+\newcommand{\problem}[2]{
+    \section*{Problem (\texttt{#1}): #2}
+    \hrule
+    \vspace{8pt}
+}
+
+\title{Assignment 1}
+\author{Mannan Bhardwaj}
+\date{\today}
+
+\begin{document}
+
+\maketitle
+
+\problem{unicode1}{Understanding Unicode}
+
+\begin{enumerate}[label=(\alph*)]
+    \item \verb|'\x00'|
+
+    \item \verb|'\\x00'| is from \verb|__repr__|, \verb|'\x00'| is normal. So it adds a backslash.
+
+    \item When printing, the character doesn't show up at all. Otherwise, it shows up as \verb|\x00|.
+\end{enumerate}
+
+\problem{unicode2}{Unicode Encodings}
+
+\begin{enumerate}[label=(\alph*)]
+    \item UTF-8 uses less bytes in text that is mostly ASCII compared to UTF-16/32. This is optimal for language modeling since it allows for higher compression of english text, and therefore a lower vocabulary size.
+
+    \item UTF-8 can encode characters across multiple bytes; this function encodes each byte individually. \verb|'\xc3\xa9'| doesn't work for example.
+
+    \item \verb|'\xff\xff'|
+\end{enumerate}
+
+\problem{train\_bpe\_tinystories}{BPE Training on TinyStories}
+
+\begin{enumerate}[label=(\alph*)]
+    \item Training on the full TinyStories training split took 107.9 seconds on CPU and peaked at 1.74 GiB of RAM. Three tokens tied for longest at 15 bytes: b' accomplishment', b' disappointment', and b' responsibility'
+
+    \item Regex pre-tokenization and counting took 106.8 seconds. The merge loop took 0.98 seconds.
+\end{enumerate}
+
+\problem{train\_bpe\_owt}{BPE Training on OpenWebText}
+
+\begin{enumerate}[label=(\alph*)]
+    \item it was 64 "-"s which makes sense because they are used as separators a lot
+    \item The OpenWebText tokenizer definitely captures more "rough" text compared to TinyStories which was relatively much cleaner
+\end{enumerate}
+
+\problem{tokenizer\_experiments}{Experiments with tokenizers}
+
+\begin{enumerate}[label=(\alph*)]
+    \item 4.02 bytes/token on TinyStories, 4.64 bytes/token on OpenWebText
+
+    \item 3.41 bytes/token for TinyStories tokenizer on OpenWebText
+
+    \item ~1.93 MB/s. 825 GB would take 4.9 days
+
+    \item uint16 will give us 0-65k for ids, so around 2 bytes per token, which is more efficient considering out vocab sizes.
+\end{enumerate}
+
+\problem{transformer\_accounting}{Transformer LM resource accounting}
+
+\begin{enumerate}[label=(\alph*)]
+    \item 1,640,452,800 parameters, which would take 6.56 GB in FP32
+
+    \item
+    \begin{center}
+    \begin{tabular}{lrr}
+        \hline
+        Matrix multiply & FLOPs & XL at $N=1024$ (TFLOPs) \\
+        \hline
+        Q, K, and V projections & $6LNd^2$ & 0.755 \\
+        Attention scores ($QK^\top$) & $2LN^2d$ & 0.161 \\
+        Attention-weighted values ($AV$) & $2LN^2d$ & 0.161 \\
+        Attention output projection & $2LNd^2$ & 0.252 \\
+        SwiGLU projections & $6LNd\,d_{\mathrm{ff}}$ & 2.023 \\
+        Vocabulary projection & $2NdV$ & 0.165 \\
+        \hline
+        Total & & 3.517 \\
+        \hline
+    \end{tabular}
+
+    \small $N$ is sequence length, $L$ is layer count, $d$ is model width,
+    $d_{\mathrm{ff}}$ is feed-forward width, and $V$ is vocabulary size.
+    \end{center}
+
+    \item The SwiGLu projections
+
+    \item
+    \begin{center}
+    \begin{tabular}{lrrrr}
+        \hline
+        Component & Small & Medium & Large & XL \\
+        \hline
+        Q, K, and V projections & 14.91\% & 18.62\% & 20.49\% & 21.47\% \\
+        Attention scores ($QK^\top$) & 6.63\% & 6.21\% & 5.46\% & 4.58\% \\
+        Attention-weighted values ($AV$) & 6.63\% & 6.21\% & 5.46\% & 4.58\% \\
+        Attention output projection & 4.97\% & 6.21\% & 6.83\% & 7.16\% \\
+        SwiGLU projections & 39.76\% & 50.05\% & 54.30\% & 57.53\% \\
+        Vocabulary projection & 27.10\% & 12.70\% & 7.45\% & 4.68\% \\
+        \hline
+        Total (TFLOPs) & 0.292 & 0.830 & 1.769 & 3.517 \\
+        \hline
+    \end{tabular}
+    \end{center}
+    As long as ctx length is fixed, the share of FLOPs of SwiGLU and attention projects get larger and larger as the model gets wider/deeper, while the attention score and value matmuls get smaller. The share FLOPs for embeddings always decreases since its fixed for a vocab\_size.
+
+    \item the total FLOPs of matmuls goes from 3.52 to 133.58 TFLOPs. This makes the attention score/value matmuls go from 10 percent of total flops to 60.
+\end{enumerate}
+
+\problem{learning\_rate\_tuning}{Tuning the learning rate}
+
+At 1e1, the loss decays faster than in the original run. At 1e2, it stays roughly flat after the first update, then drops rapidly as the learning rate decreases, while at 1e3 it grows over the 10 iterations.
+
+\problem{adamw\_accounting}{Resource accounting for training with AdamW}
+
+\begin{enumerate}[label=(\alph*)]
+    \item Let $B$ be batch size, $N$ be context length, $L$ be the
+    number of layers, $d$ be model width, $h$ be the number of heads,
+    and $V$ be vocab size. Since $d_{\mathrm{ff}} = 8d/3$, the model
+    has $P = 2Vd + L(12d^2 + 2d) + d$ parameters.
+
+    In FP32, parameters take $4P$ bytes, gradients take $4P$ bytes,
+    and AdamW state takes $8P$ bytes since it stores two moments per
+    parameter. Counting the output of each listed operation and a
+    log-softmax buffer for cross-entropy, activations take
+    \[
+        A = 4\left[
+            L\left(8BNd + 4BN\frac{8d}{3} + 2BhN^2\right)
+            + BNd + 2BNV + 1
+        \right]
+    \]
+    bytes. The total is $16P + A$ bytes.
+
+    \item For GPT-2 XL, this comes out to $16.357B + 26.169$ GB.
+    The max batch size is 3 since that takes 75.24 GB, and batch
+    size 4 takes 91.60 GB.
+
+    \item One AdamW update takes about $14P$ FLOPs. Per parameter,
+    that's 3 for the first moment, 4 for the second moment, 5 for
+    the parameter update, and 2 for weight decay.
+
+    \item It would take around 4,850 hours. The forward pass takes
+    3.52 TFLOPs per sequence and the backward pass takes twice that.
+    Multiply by 1,024 sequences per step and 400,000 steps, then
+    divide by $0.5 \cdot 495$ TFLOP/s and convert to hours.
+\end{enumerate}
+
+
+% BEGIN TRAINING EXPERIMENTS
+
+\problem{decoding}{Decoding}
+
+I sample from the last token's logits after dividing by the temperature. For top-$p$, I sort the probabilities and keep the shortest prefix that reaches $p$. Generation stops at the end-of-text token or the token limit.
+
+\problem{experiment\_log}{Experiment logging}
+
+Each run records the config in JSON and logs training loss, validation loss, learning rate, step, tokens, and elapsed seconds in CSV. I use the same sampled validation windows for comparisons within each dataset. The model has 4 layers, 16 heads, width 512, and context length 256. I ran on the Apple M5 using PyTorch's MPS backend. The run commands and logs are in \texttt{assignment1-basics/experiments}. The short sweeps use the same seed (42), and the two long runs each use 5,000 steps, batch size 32, and a 250-step warmup.
+
+\problem{learning\_rate}{Tune the learning rate}
+
+I started at $3\times10^{-4}$, increased the peak rate roughly logarithmically, and held the seed, batch size (8), 80-step budget, warmup fraction, and AdamW settings fixed.
+
+Peak LR 0.0003 gave 4.593 at step 80. Peak LR 0.001 gave 3.915 at step 80. Peak LR 0.003 gave 3.965 at step 80. Peak LR 0.01 gave 5.391 at step 80. Peak LR 0.03 gave 5.241 at step 80. Peak LR 0.1 gave 5.781 at step 80. Peak LR 1.0 gave 61.438 at step 80.
+
+\begin{center}
+\begin{tikzpicture}
+\begin{axis}[width=.91\linewidth,height=5.5cm,ylabel={Validation loss},xlabel={Step},ymode=log,legend style={font=\scriptsize,at={(0.5,-0.24)},anchor=north},legend columns=3,unbounded coords=jump]
+\addplot+[mark=none] table[x=step,y=val_loss,col sep=comma] {assignment1-basics/experiments/lr-0.0003.csv};
+\addlegendentry{0.0003}
+\addplot+[mark=none] table[x=step,y=val_loss,col sep=comma] {assignment1-basics/experiments/lr-0.001.csv};
+\addlegendentry{0.001}
+\addplot+[mark=none] table[x=step,y=val_loss,col sep=comma] {assignment1-basics/experiments/lr-0.003.csv};
+\addlegendentry{0.003}
+\addplot+[mark=none] table[x=step,y=val_loss,col sep=comma] {assignment1-basics/experiments/lr-0.01.csv};
+\addlegendentry{0.01}
+\addplot+[mark=none] table[x=step,y=val_loss,col sep=comma] {assignment1-basics/experiments/lr-0.03.csv};
+\addlegendentry{0.03}
+\addplot+[mark=none] table[x=step,y=val_loss,col sep=comma] {assignment1-basics/experiments/lr-0.1.csv};
+\addlegendentry{0.1}
+\addplot+[mark=none] table[x=step,y=val_loss,col sep=comma] {assignment1-basics/experiments/lr-1.0.csv};
+\addlegendentry{1.0}
+\end{axis}
+\end{tikzpicture}
+\end{center}
+
+\begin{center}
+\begin{tikzpicture}
+\begin{axis}[width=.91\linewidth,height=5.5cm,ylabel={Validation loss},xlabel={Elapsed seconds},ymode=log,legend style={font=\scriptsize,at={(0.5,-0.24)},anchor=north},legend columns=3,unbounded coords=jump]
+\addplot+[mark=none] table[x=seconds,y=val_loss,col sep=comma] {assignment1-basics/experiments/lr-0.0003.csv};
+\addlegendentry{0.0003}
+\addplot+[mark=none] table[x=seconds,y=val_loss,col sep=comma] {assignment1-basics/experiments/lr-0.001.csv};
+\addlegendentry{0.001}
+\addplot+[mark=none] table[x=seconds,y=val_loss,col sep=comma] {assignment1-basics/experiments/lr-0.003.csv};
+\addlegendentry{0.003}
+\addplot+[mark=none] table[x=seconds,y=val_loss,col sep=comma] {assignment1-basics/experiments/lr-0.01.csv};
+\addlegendentry{0.01}
+\addplot+[mark=none] table[x=seconds,y=val_loss,col sep=comma] {assignment1-basics/experiments/lr-0.03.csv};
+\addlegendentry{0.03}
+\addplot+[mark=none] table[x=seconds,y=val_loss,col sep=comma] {assignment1-basics/experiments/lr-0.1.csv};
+\addlegendentry{0.1}
+\addplot+[mark=none] table[x=seconds,y=val_loss,col sep=comma] {assignment1-basics/experiments/lr-1.0.csv};
+\addlegendentry{1.0}
+\end{axis}
+\end{tikzpicture}
+\end{center}
+
+The best completed sweep run was 0.001 with validation loss 3.915. At 1.0, validation loss spiked to 464.063. The large updates were unstable even though cosine decay later reduced the loss.
+
+The 0.001 and 0.003 runs first logged loss below 4.5 at steps 32 and 40, respectively. Increasing the peak rate past 0.001 did not speed up convergence in this sweep.
+
+The longer TinyStories run reached 1.654 at step 5,000 after 40,960,000 tokens. This meets the low-resource target of 2.00.
+
+\begin{center}
+\begin{tikzpicture}
+\begin{axis}[width=.91\linewidth,height=5.5cm,ylabel={Validation loss},xlabel={Step},legend style={font=\scriptsize,at={(0.5,-0.24)},anchor=north},legend columns=3,unbounded coords=jump]
+\addplot+[mark=none] table[x=step,y=val_loss,col sep=comma] {assignment1-basics/experiments/tinystories.csv};
+\addlegendentry{TinyStories}
+\end{axis}
+\end{tikzpicture}
+\end{center}
+
+Context 128 gave 4.107 at step 80. Vocab 4,096 gave 3.819 at step 80. Alternate AdamW gave 3.969 at step 80.
+
+The vocabulary change also changes token boundaries, so per-token loss and perplexity are not directly comparable across the two vocabularies.
+
+\begin{center}
+\begin{tikzpicture}
+\begin{axis}[width=.91\linewidth,height=5.5cm,ylabel={Validation loss},xlabel={Elapsed seconds},legend style={font=\scriptsize,at={(0.5,-0.24)},anchor=north},legend columns=3,unbounded coords=jump]
+\addplot+[mark=none] table[x=seconds,y=val_loss,col sep=comma] {assignment1-basics/experiments/context-128.csv};
+\addlegendentry{Context 128}
+\addplot+[mark=none] table[x=seconds,y=val_loss,col sep=comma] {assignment1-basics/experiments/vocab-4096.csv};
+\addlegendentry{Vocab 4,096}
+\addplot+[mark=none] table[x=seconds,y=val_loss,col sep=comma] {assignment1-basics/experiments/optimizer-alt.csv};
+\addlegendentry{Alternate AdamW}
+\addplot+[mark=none] table[x=seconds,y=val_loss,col sep=comma] {assignment1-basics/experiments/lr-0.001.csv};
+\addlegendentry{Sweep baseline}
+\end{axis}
+\end{tikzpicture}
+\end{center}
+
+Context 128 took 0.158 seconds per step on average versus 0.252 at context 256. The shorter context also processed half as many tokens at the same step count.
+
+The same validation text encoded to 282,193 tokens with 4,096 vocabulary entries and 273,048 with 10,000 entries.
+
+\problem{batch\_size\_experiment}{Batch size variations}
+
+I targeted 131,072 tokens per batch-size trial, rounded down to a whole batch. Larger batches got fewer optimizer updates. I also tested nearby sizes at the memory limit.
+
+Batch size 1 gave 3.654 at step 512. Batch size 8 gave 4.041 at step 64. Batch size 32 gave 5.059 at step 16. Batch size 48 gave 5.879 at step 10. Batch size 56 gave 6.074 at step 9. Batch size 64 gave 8.489 at step 1.
+
+\begin{center}
+\begin{tikzpicture}
+\begin{axis}[width=.91\linewidth,height=5.5cm,ylabel={Validation loss},xlabel={Tokens processed},legend style={font=\scriptsize,at={(0.5,-0.24)},anchor=north},legend columns=3,unbounded coords=jump]
+\addplot+[mark=none] table[x=tokens,y=val_loss,col sep=comma] {assignment1-basics/experiments/batch-1.csv};
+\addlegendentry{1}
+\addplot+[mark=none] table[x=tokens,y=val_loss,col sep=comma] {assignment1-basics/experiments/batch-8.csv};
+\addlegendentry{8}
+\addplot+[mark=none] table[x=tokens,y=val_loss,col sep=comma] {assignment1-basics/experiments/batch-32.csv};
+\addlegendentry{32}
+\addplot+[mark=none] table[x=tokens,y=val_loss,col sep=comma] {assignment1-basics/experiments/batch-48.csv};
+\addlegendentry{48}
+\addplot+[mark=none] table[x=tokens,y=val_loss,col sep=comma] {assignment1-basics/experiments/batch-56.csv};
+\addlegendentry{56}
+\addplot+[mark=none] table[x=tokens,y=val_loss,col sep=comma] {assignment1-basics/experiments/batch-64.csv};
+\addlegendentry{64}
+\end{axis}
+\end{tikzpicture}
+\end{center}
+
+\begin{center}
+\begin{tikzpicture}
+\begin{axis}[width=.91\linewidth,height=5.5cm,ylabel={Validation loss},xlabel={Elapsed seconds},legend style={font=\scriptsize,at={(0.5,-0.24)},anchor=north},legend columns=3,unbounded coords=jump]
+\addplot+[mark=none] table[x=seconds,y=val_loss,col sep=comma] {assignment1-basics/experiments/batch-1.csv};
+\addlegendentry{1}
+\addplot+[mark=none] table[x=seconds,y=val_loss,col sep=comma] {assignment1-basics/experiments/batch-8.csv};
+\addlegendentry{8}
+\addplot+[mark=none] table[x=seconds,y=val_loss,col sep=comma] {assignment1-basics/experiments/batch-32.csv};
+\addlegendentry{32}
+\addplot+[mark=none] table[x=seconds,y=val_loss,col sep=comma] {assignment1-basics/experiments/batch-48.csv};
+\addlegendentry{48}
+\addplot+[mark=none] table[x=seconds,y=val_loss,col sep=comma] {assignment1-basics/experiments/batch-56.csv};
+\addlegendentry{56}
+\addplot+[mark=none] table[x=seconds,y=val_loss,col sep=comma] {assignment1-basics/experiments/batch-64.csv};
+\addlegendentry{64}
+\end{axis}
+\end{tikzpicture}
+\end{center}
+
+Batch 8 finished fastest at 23.1 seconds. Batch 1 had the lowest validation loss, 3.654. At this small token budget, the larger batches get very few chances to update the model. Batch 64 exceeded the configured MPS allocation limit. Batch 128 exceeded the configured MPS allocation limit.
+
+\problem{generate}{Generate text}
+
+Prompt: \texttt{Once upon a time}. The sample uses temperature 0.8 and top-$p$ 0.9.
+
+Longer run. Generated 177 tokens, ending at the end-of-text token.
+\begin{quote}
+\small\begin{verbatim}
+Once upon a time, there was a lovely little girl named Lily. She loved to
+play outside in the sun. One day, she went to the park with her mom.
+In the park, Lily saw a big box. She was very curious. She opened the box
+and found a toy car. She was very happy and excited.
+Lily played with the toy car all day. She played with it all day long. When
+it was time to go home, she remembered the note and wanted to send it to her
+mom.
+When it was time to go home, Lily ran to her mom and said, "Mom, I want to
+mail this toy car for you!" Her mom smiled and said, "Yes, Lily, I love it."
+From that day on, Lily always asked for mail of her new toy to mail. She
+knew that it was a fun surprise.
+<|endoftext|>
+\end{verbatim}
+\end{quote}
+
+
+The final sample keeps Lily, her mom, and the toy car in focus and ends like a TinyStories story. It repeats that Lily played all day, and the note appears without being introduced. Compared with the shorter run, the extra training helped it stay on one story. Temperature and top-$p$ still affect how often it samples an odd detail.
+
+\problem{layer\_norm\_ablation}{Remove RMSNorm and train}
+
+Pre-norm gave 3.768 at step 100. No RMSNorm at the tuned rate gave 4.076 at step 100. No RMSNorm at the lower rate gave 4.832 at step 100.
+
+\begin{center}
+\begin{tikzpicture}
+\begin{axis}[width=.91\linewidth,height=5.5cm,ylabel={Validation loss},xlabel={Step},legend style={font=\scriptsize,at={(0.5,-0.24)},anchor=north},legend columns=3,unbounded coords=jump]
+\addplot+[mark=none] table[x=step,y=val_loss,col sep=comma] {assignment1-basics/experiments/ablation-base.csv};
+\addlegendentry{Pre-norm}
+\addplot+[mark=none] table[x=step,y=val_loss,col sep=comma] {assignment1-basics/experiments/no-norm.csv};
+\addlegendentry{No RMSNorm}
+\addplot+[mark=none] table[x=step,y=val_loss,col sep=comma] {assignment1-basics/experiments/no-norm-low.csv};
+\addlegendentry{No RMSNorm, lower LR}
+\end{axis}
+\end{tikzpicture}
+\end{center}
+
+Pre-norm finished 0.309 lower in validation loss in this run.
+
+No RMSNorm at the tuned rate finished 0.755 lower in validation loss in this run.
+
+\problem{pre\_norm\_ablation}{Implement post-norm and train}
+
+Pre-norm gave 3.768 at step 100. Post-norm gave 3.875 at step 100.
+
+\begin{center}
+\begin{tikzpicture}
+\begin{axis}[width=.91\linewidth,height=5.5cm,ylabel={Validation loss},xlabel={Step},legend style={font=\scriptsize,at={(0.5,-0.24)},anchor=north},legend columns=3,unbounded coords=jump]
+\addplot+[mark=none] table[x=step,y=val_loss,col sep=comma] {assignment1-basics/experiments/ablation-base.csv};
+\addlegendentry{Pre-norm}
+\addplot+[mark=none] table[x=step,y=val_loss,col sep=comma] {assignment1-basics/experiments/post-norm.csv};
+\addlegendentry{Post-norm}
+\end{axis}
+\end{tikzpicture}
+\end{center}
+
+Pre-norm finished 0.108 lower in validation loss in this run.
+
+\problem{no\_pos\_emb}{Implement NoPE}
+
+RoPE gave 3.768 at step 100. NoPE gave 3.905 at step 100.
+
+\begin{center}
+\begin{tikzpicture}
+\begin{axis}[width=.91\linewidth,height=5.5cm,ylabel={Validation loss},xlabel={Step},legend style={font=\scriptsize,at={(0.5,-0.24)},anchor=north},legend columns=3,unbounded coords=jump]
+\addplot+[mark=none] table[x=step,y=val_loss,col sep=comma] {assignment1-basics/experiments/ablation-base.csv};
+\addlegendentry{RoPE}
+\addplot+[mark=none] table[x=step,y=val_loss,col sep=comma] {assignment1-basics/experiments/nope.csv};
+\addlegendentry{NoPE}
+\end{axis}
+\end{tikzpicture}
+\end{center}
+
+RoPE finished 0.137 lower in validation loss in this run.
+
+\problem{swiglu\_ablation}{SwiGLU vs. SiLU}
+
+I used width 1,344 for SwiGLU and 2,048 for SiLU, which gives approximately the same number of FFN parameters.
+
+SwiGLU gave 3.768 at step 100. SiLU gave 3.854 at step 100.
+
+\begin{center}
+\begin{tikzpicture}
+\begin{axis}[width=.91\linewidth,height=5.5cm,ylabel={Validation loss},xlabel={Step},legend style={font=\scriptsize,at={(0.5,-0.24)},anchor=north},legend columns=3,unbounded coords=jump]
+\addplot+[mark=none] table[x=step,y=val_loss,col sep=comma] {assignment1-basics/experiments/ablation-base.csv};
+\addlegendentry{SwiGLU}
+\addplot+[mark=none] table[x=step,y=val_loss,col sep=comma] {assignment1-basics/experiments/silu.csv};
+\addlegendentry{SiLU}
+\end{axis}
+\end{tikzpicture}
+\end{center}
+
+SwiGLU finished 0.086 lower in validation loss in this run.
+
+\problem{main\_experiment}{Experiment on OpenWebText}
+
+I used the same model and TinyStories tokenizer on both datasets so the losses use the same token units. I used the first 4,000 lines of OpenWebText for validation and sampled training windows from the following lines. The training pools contained 53,752,235 TinyStories tokens and 53,637,496 OpenWebText tokens. Each long run was set to process 40,960,000 sampled tokens.
+
+TinyStories gave 1.654 at step 5,000. OpenWebText gave 3.568 at step 5,000.
+
+\begin{center}
+\begin{tikzpicture}
+\begin{axis}[width=.91\linewidth,height=5.5cm,ylabel={Validation loss},xlabel={Step},legend style={font=\scriptsize,at={(0.5,-0.24)},anchor=north},legend columns=3,unbounded coords=jump]
+\addplot+[mark=none] table[x=step,y=val_loss,col sep=comma] {assignment1-basics/experiments/tinystories.csv};
+\addlegendentry{TinyStories}
+\addplot+[mark=none] table[x=step,y=val_loss,col sep=comma] {assignment1-basics/experiments/openwebtext.csv};
+\addlegendentry{OpenWebText}
+\end{axis}
+\end{tikzpicture}
+\end{center}
+
+TinyStories finished 1.915 lower in validation loss in this run.
+
+The corpora have different predictability. OpenWebText mixes topics and styles, which makes its next tokens harder to predict at the same model size and token budget.
+
+Prompt: \texttt{The history of science}. The sample uses temperature 0.8 and top-$p$ 0.9.
+
+Longer run. Generated 256 tokens.
+\begin{quote}
+\small\begin{verbatim}
+The history of science in the film's Commonwealth care program was being
+introduced at the Commonwealth Funds Center in 2007.
+
+Sen. Matthew Police, Paul J., told his Georgia that his ongoing weight, he
+was the first person he was being "substantial." He added: "I think that the
+sexual abuse is just an illness, and I think he was hypocritical."
+
+In May 2004, the Police Commissioner of the National Police Commissioner
+Anthony Diamond and the Police Department had found it in 1850,000 copies.
+The victim's wife, 44, was the largest death of Taliban police officers and
+a massive transfer of the following morning, and a new report of a number of
+children. The 48-year-old had been arrested and subsequently hailed the
+allegations.
+
+Kiithin said the victim was not allowed
+\end{verbatim}
+\end{quote}
+
+
+The final OpenWebText sample resembles a news article at the sentence level, with dates, quotes, and named institutions. Across sentences it loses the topic, jumping from a film program to unrelated police reports, and repeats the title of the police commissioner. TinyStories has more predictable vocabulary and a more consistent narrative pattern, so the same training budget goes further there.
+
+% END TRAINING EXPERIMENTS
+
+\end{document}
+
+
+
+
+
+
+
