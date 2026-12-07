@@ -8,7 +8,9 @@ checkpoints/
 !/assignment1-basics/tests/fixtures/**/*.pt
 
 # Generated documents and TeX intermediates
-/output/
+/output/**
+!/output/**/
+!/output/**/*.pdf
 *.aux
 *.fls
 *.fdb_latexmk
