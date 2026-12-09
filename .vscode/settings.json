@@ -1,0 +1,6 @@
+{
+    "python.analysis.extraPaths": [
+        "./assignment2-systems/cs336-basics",
+        "${env:HOME}/triton-src/python"
+    ]
+}
