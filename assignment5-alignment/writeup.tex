@@ -225,12 +225,39 @@ the 20-step budget for these two seeds.
     \label{fig:grpo-learning-rate}
 \end{figure}
 
+\clearpage
 \problem{grpo_prompt_ablation}{Prompt ablation}
 
 To shorten the prompt sweep, I used seed 0 for each prompt at \(10^{-5}\).
 Each run used 20 steps with 512 responses per step. The comparison reuses
 seed 0 from the zero-shot \texttt{r1\_zero} baseline.
-% Add the before-and-after validation results when both remaining runs finish.
+
+\begin{center}
+\begin{tabular}{lrrrr}
+    \hline
+    Prompt & Initial accuracy & Final accuracy & Final format & Final tokens \\
+    \hline
+    \texttt{question\_only} & 0.0\% & 0.8\% & 43.8\% & 326 \\
+    \texttt{r1\_zero} & 0.0\% & 10.9\% & 75.0\% & 103 \\
+    \texttt{r1\_zero\_three\_shot} & 18.8\% & 37.5\% & 96.1\% & 120 \\
+    \hline
+\end{tabular}
+\end{center}
+
+The three-shot run had the highest final accuracy and gained 18.8
+percentage points from its own starting score. It earned a training
+reward of 22.1\% on the first batch, giving GRPO a learning signal
+immediately. The question-only run gained 0.8 percentage points and
+produced much longer responses, averaging 326 tokens versus 103 and
+120 for the tagged prompts. Seed-to-seed variation remains unmeasured
+in this matched comparison.
+
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[width=\linewidth]{writeup_figures/grpo-prompts.pdf}
+    \caption{Matched-seed prompt comparison at \(10^{-5}\). Validation
+    points show the initial and final evaluations.}
+\end{figure}
 
 \problem{think_about_length_normalization}{Think about length normalization}
 
@@ -245,6 +272,7 @@ long reasoning more strongly. The actual gradient also depends on the token
 gradients and how they add together. The sequence receives one reward in
 either case.
 
+\pagebreak
 \problem{think_about_rft}{Think about RFT}
 
 For one prompt, let \(R_j\in\{0,1\}\) be the reward and
