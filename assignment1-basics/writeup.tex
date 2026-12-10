@@ -168,7 +168,7 @@ I sample from the last token's logits after dividing by the temperature. For top
 
 \problem{experiment\_log}{Experiment logging}
 
-Each run records the config in JSON and logs training loss, validation loss, learning rate, step, tokens, and elapsed seconds in CSV. I use the same sampled validation windows for comparisons within each dataset. The model has 4 layers, 16 heads, width 512, and context length 256. I ran on the Apple M5 using PyTorch's MPS backend. The run commands and logs are in \texttt{assignment1-basics/experiments}. The short sweeps use the same seed (42), and the two long runs each use 5,000 steps, batch size 32, and a 250-step warmup.
+Each run records the config in JSON and logs training loss, validation loss, learning rate, step, tokens, and elapsed seconds in CSV. The short sweeps use the same seed (42), and the two long runs each use 5,000 steps, batch size 32, and a 250-step warmup.
 
 \problem{learning\_rate}{Tune the learning rate}
 
@@ -222,7 +222,7 @@ The best completed sweep run was 0.001 with validation loss 3.915. At 1.0, valid
 
 The 0.001 and 0.003 runs first logged loss below 4.5 at steps 32 and 40, respectively. Increasing the peak rate past 0.001 did not speed up convergence in this sweep.
 
-The longer TinyStories run reached 1.654 at step 5,000 after 40,960,000 tokens. This meets the low-resource target of 2.00.
+The longer TinyStories run reached 1.654 at step 5,000 after 40,960,000 tokens, meeting the target of 2.0
 
 \begin{center}
 \begin{tikzpicture}
@@ -258,7 +258,7 @@ The same validation text encoded to 282,193 tokens with 4,096 vocabulary entries
 
 \problem{batch\_size\_experiment}{Batch size variations}
 
-I targeted 131,072 tokens per batch-size trial, rounded down to a whole batch. Larger batches got fewer optimizer updates. I also tested nearby sizes at the memory limit.
+I targeted 131,072 tokens per batch-size trial. 
 
 Batch size 1 gave 3.654 at step 512. Batch size 8 gave 4.041 at step 64. Batch size 32 gave 5.059 at step 16. Batch size 48 gave 5.879 at step 10. Batch size 56 gave 6.074 at step 9. Batch size 64 gave 8.489 at step 1.
 
@@ -446,7 +446,7 @@ Kiithin said the victim was not allowed
 \end{quote}
 
 
-The final OpenWebText sample resembles a news article at the sentence level, with dates, quotes, and named institutions. Across sentences it loses the topic, jumping from a film program to unrelated police reports, and repeats the title of the police commissioner. TinyStories has more predictable vocabulary and a more consistent narrative pattern, so the same training budget goes further there.
+The final OpenWebText sample looks like a news article at the sentence level, with dates, quotes, and named institutions. Across sentences it loses the topic, jumping from a film program to unrelated police reports, and repeats the title of the police commissioner. TinyStories has more predictable vocabulary and a more consistent narrative pattern, so the same training budget goes further there.
 
 % END TRAINING EXPERIMENTS
 
