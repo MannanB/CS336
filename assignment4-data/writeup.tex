@@ -1,0 +1,202 @@
+\documentclass[11pt]{article}
+
+\usepackage[margin=1in]{geometry}
+\usepackage{amsmath, amssymb}
+\usepackage{enumitem}
+\usepackage{graphicx}
+\usepackage{hyperref}
+
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{6pt}
+
+\newcommand{\problem}[2]{
+    \section*{\raggedright Problem (\texttt{\detokenize{#1}}): #2}
+    \hrule
+    \vspace{8pt}
+}
+
+% Replace each \blank with your response. Use \url{...} for URLs,
+% \path{...} for file paths, and \% for literal percent signs.
+\newcommand{\blank}{\textit{[Fill in]}}
+
+\title{CS336 Assignment 4: Data}
+\author{Mannan Bhardwaj}
+\date{\today}
+
+\begin{document}
+
+\maketitle
+
+\problem{look_at_cc}{Looking at Common Crawl}
+
+\begin{enumerate}[label=(\alph*)]
+    \item URL: http://020bld.cn.vauofnj.cn/html/991f998999.html, no longer accessible, about pollen stains and washing
+
+    \item There is a header that seems to be links to different other pages, which should definitely be filtered out since it's not really structured language. Training a language model on this might be really noisy, and teach the model kind of the structure of a website and not as much language as a whole. The model will still be able to pick up on langauage, but things like disjoint words coming from headers/footers will confuse the model as it trains.
+
+    \item If the model was a website-maker it would actually make sense for it to learn the structure of web-text
+    \blank
+
+    \item Number of records examined before the first high-quality page: Technically none for english, but the first one seemed good for multilingual
+\end{enumerate}
+
+% Fill in the cells between the ampersands. Keep the final \\ on each row.
+\begin{center}
+\begin{tabular}{r p{0.20\textwidth} p{0.33\textwidth} p{0.30\textwidth}}
+    \hline
+    \# & Language & Domain & Page type \\
+    \hline
+     1 & Chinese & 021sakura.com & news \\
+     2 & Chinese & 044mm.com & 18+content \\
+     3 & Chinese & 0553njl.com & homepage \\
+     4 & Chinese & 0553njl.com & news \\
+     5 & Chinese & 07921.cn & recruitment news \\
+     6 & Chinese & 07921.cn & public-sector jobs \\
+     7 & English & ubc.ca & alumni profile \\
+     8 & Russian & 11235813.org & forum help search \\
+     9 & Russian & 123-market.ru & store catalog \\
+    10 & German & homepagemodules.de & forum profile \\
+    11 & Chinese & 168ps.com & TV streaming \\
+    12 & Chinese & 198gg.com & 18+content \\
+    \hline
+\end{tabular}
+\end{center}
+
+\begin{center}
+\begin{tabular}{r p{0.20\textwidth} p{0.33\textwidth} p{0.30\textwidth}}
+    \hline
+    \# & Language & Domain & Page type \\
+    \hline
+    13 & Greek & mysch.gr & helpdesk forum \\
+    14 & English & whitehorseartshow.com.au & art gallery entry \\
+    15 & Chinese & 223hei.com & 18+content \\
+    16 & Chinese & 250a.com & dating course \\
+    17 & Chinese & 26888hd3.com & gambling promo \\
+    18 & English / French & agse.fr & blog post \\
+    19 & unknown & 3344eh.com & loading page \\
+    20 & Japanese & 377410.com & tutoring testimonials \\
+    21 & Chinese & 37online.com & gossip article \\
+    22 & Chinese & xyyanglao.com & company homepage \\
+    23 & Chinese & 4008881886.cn & company homepage \\
+    24 & Chinese & 431dd.com & 18+content \\
+    25 & Chinese & 432149.com & fiction excerpt \\
+    \hline
+\end{tabular}
+\end{center}
+
+\problem{extract_text}{HTML to text conversion}
+
+\begin{enumerate}[label=(\alph*)]
+    
+    \item Both seemed to have the same text, but my extractor retained structure much better. Newlines, bullet points, and other punctuation (eg ">") made it while they were stripped in the WET file.
+\end{enumerate}
+
+\problem{language_identification}{Language identification}
+
+\begin{enumerate}[label=(\alph*)]
+    \item Language being misidentified could change what kinds of output an LLM creates. For example, if we are training an english model, and we accidentally let in chinese characters, for example, the LLM could generate erroneous characters. Even worse, downstream filters may only work on english, so explicit chinese text can make its way through.
+
+    \item In the 20 sampled pages, I counted 4 with English text (20\%), including one whose only text was a machine-translation notice. FastText predicted English on 6 pages, including two empty extractions, both with 0.1104 confidence. I would start with a 0.65 confidence threshold for English, that seems to keep the classifier from making false-positives.
+\end{enumerate}
+
+\problem{mask_pii}{Personally identifiable information}
+
+\begin{enumerate}[label=(\alph*)]
+    \item If there are masking errors, personal information can be leaked to downstream users. However, the masks themselves need to be something meaningful e.g. dummy emails, phone numbers, etc, otherwise the end-user will see something like \verb+|||EMAIL_ADDRESS|||+ and the model itself might not learn what an email looks like.
+
+    \item Across 20 pages with at least one replacement, the filters made 16 email, 24 phone, and 4 IPv4 replacements. The phone masker incorrectly hid municipal budget codes, and the IP masker hid four-part version numbers in \texttt{libunistring} filenames. The phone masker missed a Swiss contact number grouped as 3--3--2--2 digits and a Russian editorial number with a country code and a different grouping.
+\end{enumerate}
+
+\problem{harmful_content}{Harmful content}
+
+\begin{enumerate}[label=(\alph*)]
+    
+    \item Certain information might not ever make it to the model. For example, if I am a researcher thats analyzing hate-speech, and the model as never seen it, it just won't be very useful for this task. In other words, writing NSFW/hate-speech is bad, but understanding it might be desirable. 
+
+    \item The NSFW and toxicity classifiers each flagged 0 of the 20 sampled pages (0\%). I found no clear counterexample in the excerpts I reviewed, which included a cardiology site, a beach guide, and a university admissions page, though several pages were mostly menus or in other languages. I would use 0.50 for each positive class as an initial threshold.
+\end{enumerate}
+
+\problem{gopher_quality_filters}{Gopher quality filters}
+
+\begin{enumerate}[label=(\alph*)]
+
+    \item Gopher kept 17 of the 20 sampled pages and correctly rejected a page that only asked the reader to wait for verification. I would also reject the Gaming Snap tag page, which was mostly a short, awkwardly worded teaser and a list of links. Gopher also kept an Edureify page titled \emph{Multithreading in Java}, even though the text was mostly site navigation and a pitch for the platform with almost no material on Java.
+\end{enumerate}
+
+\problem{quality_classifier}{Quality classifier}
+
+\begin{enumerate}[label=(\alph*)]
+    \item The fastText classifier was trained on 157 pages linked from Wikipedia references and 157 sampled Common Crawl pages. The training script is \path{cs336_data/train_quality_classifier.py} and the saved model is \path{local-shared-data/quality-classifier.bin}.
+
+    \item The prediction function is \verb|identify_quality_filter| in \path{cs336_data/extractor.py}. The classifier labeled the Common Crawl test fixture \texttt{cc} with 89.2\% confidence and the Wikipedia-reference fixture \texttt{wiki} with 78.0\% confidence.
+\end{enumerate}
+
+\problem{exact_deduplication}{Exact line deduplication}
+
+The function is \verb|line_dedup| in \path{cs336_data/extractor.py}. The exact line deduplication test passed.
+
+
+\problem{filter_data}{Filter data for language modeling}
+
+\begin{enumerate}[label=(\alph*)]
+    \item The pipeline is in \path{cs336_data/filter_wet.py}. The local WET shard had 19,637 documents. The table shows how many survived each filter and each filter's share of the 14,266 total discards.
+
+    \begin{tabular}{lrr}
+        \hline
+        Filter step & Examples kept & Share of all discards \\
+        \hline
+        English & 5,842 & 96.70\% \\
+        Gopher & 5,379 & 3.25\% \\
+        NSFW & 5,375 & 0.03\% \\
+        Toxic speech & 5,371 & 0.03\% \\
+        \hline
+    \end{tabular}
+
+    The pipeline masked PII in the 5,371 surviving documents.
+
+    \item Filtering the local raw WET shard took 20.15 seconds on one worker. Scaling the local timing to the 100,000 WET shards in the April 2026 crawl gives about 560 hours on one worker at the same throughput, excluding downloads. This is a rough estimate from one shard.
+\end{enumerate}
+
+\problem{inspect_filtered_data}{Inspect filtered data}
+
+\begin{enumerate}[label=(\alph*)]
+    \item \textbf{Five random retained examples.}
+
+    \begin{enumerate}[label=\arabic*.]
+        \item \emph{This program enables young players to gain confidence and compete in a low pressure setting.} The youth tennis page has a clear program description and useful details, although the navigation and schedule add some clutter.
+        \item \emph{Have a question, comment, or just want to say hello?} This contact page is mostly navigation and a generic invitation to get in touch.
+        \item \emph{The Spa reopened and I’ve restarted my morning swims.} Beyond the menu and repeated headings, the blog has coherent first-person prose.
+        \item \emph{2018 Special Interest Class Winners Project Car.} The award page lists specific car models, winners, and sponsors, with little continuous prose.
+        \item \emph{Banks must collaborate with start-ups to remain relevant as the financial ecosystem evolves.} The open-banking article explains a specific topic in connected paragraphs and cites an industry report. I would keep it.
+    \end{enumerate}
+
+    \item \textbf{Five random rejected examples.} Non-English excerpts are translated.
+
+    \begin{enumerate}[label=\arabic*.]
+        \item \emph{Giving everyone a chance.} Gopher removed this short banner. The slogan and the skip link are almost the entire extraction, so I would discard it.
+        \item \emph{A three-day weekend in Kyoto! But\ldots} The English filter removed this Japanese blog post. It may be useful for Japanese training, but it falls outside the language target for this corpus.
+        \item \emph{Murata Animal Hospital, Honno, Mobara, Chiba.} The English filter removed this Japanese clinic listing. The address and appointment information are useful to visitors, but there is little English prose for this corpus.
+        \item \emph{The Department of Health will offer a preferential digital health card to certain groups.} The English filter removed this Spanish government article. It contains useful public information and would be a reasonable candidate for a Spanish corpus.
+        \item \emph{Certificate from a sports medicine clinic for 700 rubles.} The English filter removed this Russian clinic advertisement. The sample is mostly pricing and appointment navigation, so I would discard it for this corpus.
+    \end{enumerate}
+
+\end{enumerate}
+
+\problem{tokenize_data}{Tokenize data}
+
+The filtered dataset contains 7,808,990 GPT-2 tokens, including one end-of-text token for each of the 5,371 documents. The IDs were saved as \texttt{uint16} in \path{local-shared-data/filtered_wet.bin}.
+
+\begin{samepage}
+\problem{train_model}{Train model}
+
+Decided to skip this, but the tokens exist. 
+\end{samepage}
+
+% When you have a plot, remove the placeholder above and uncomment this block.
+% \begin{figure}[htbp]
+%     \centering
+%     \includegraphics[width=0.85\linewidth]{learning-curve.pdf}
+%     \caption{Validation loss on C4 100 domains over training.}
+% \end{figure}
+
+\end{document}

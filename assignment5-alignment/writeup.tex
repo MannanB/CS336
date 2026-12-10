@@ -1,0 +1,391 @@
+\documentclass[11pt]{article}
+
+\usepackage[margin=1in]{geometry}
+\usepackage{amsmath, amssymb}
+\usepackage{enumitem}
+\usepackage{graphicx}
+\usepackage{hyperref}
+
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{6pt}
+
+\newcommand{\problem}[2]{
+    \section*{\raggedright Problem (\texttt{\detokenize{#1}}): #2}
+    \hrule
+    \vspace{8pt}
+}
+% Use \path{...} for file paths and \% for percent signs.
+% Paste plain-text rollouts in a verbatim block.
+%
+% To add a plot, uncomment this block and change the filename and caption.
+% \begin{figure}[htbp]
+%     \centering
+%     \includegraphics[width=0.9\linewidth]{plot.pdf}
+%     \caption{Describe the metric and how variation across seeds is shown.}
+% \end{figure}
+
+\title{CS336 Assignment 5: Reasoning RL}
+\author{Mannan Bhardwaj}
+\date{\today}
+
+\begin{document}
+\maketitle
+
+\problem{prompting_baselines}{Run OLMo-2-0425-1B on GSM8K}
+
+\begin{enumerate}[label=(\alph*)]
+    \item The evaluation used 1,319 GSM8K test questions per prompt.
+
+    \begin{center}
+    \begin{tabular}{lrrr}
+        \hline
+        Prompt & Format 1, answer 1 & Format 1, answer 0 & Format 0, answer 0 \\
+        \hline
+        \texttt{question\_only} & 1 & 324 & 994 \\
+        \texttt{r1\_zero} & 1 & 818 & 500 \\
+        \texttt{r1\_zero\_three\_shot} & 257 & 999 & 63 \\
+        \hline
+    \end{tabular}
+    \end{center}
+
+    The saved evaluation summary contains aggregate counts. The number of
+    correct but unparsed answers in categories 2 and 3 requires a manual audit
+    of the original generations.
+
+    \item With \texttt{question\_only}, 24.6\% of responses satisfied the format
+    check. The zero-shot tagged prompt raised that to 62.1\%, while both
+    prompts earned correctness credit on one question. These
+    examples show that the tags can organize an answer even when the model
+    fails to complete the calculation or answers a different quantity.
+    The three-shot prompt supplies worked examples of how to finish the
+    reasoning and place the final number inside the tags. With those examples,
+    95.2\% of responses passed the format check and 19.5\% earned correctness
+    credit.
+\end{enumerate}
+
+\problem{baseline_calcs}{Compute the variance of the policy gradient estimator}
+
+\begin{enumerate}[label=(\alph*)]
+    \item Let \(Z_i = r(A_i)\,\partial_\theta\log\pi_\theta(A_i)\) be the
+    contribution from the \(i\)-th draw. When \(A_i=0\),
+    \[
+        Z_i = r(0)\,\partial_\theta\log\pi_\theta(0)=0.
+    \]
+    When \(A_i=1\),
+    \[
+        \begin{aligned}
+            Z_i
+            &= r(1)\,\partial_\theta\log\pi_\theta(1) \\
+            &= 1\cdot\partial_\theta\bigl[-\log(1+e^{-\theta})\bigr] \\
+            &= \frac{e^{-\theta}}{1+e^{-\theta}}
+             = 1-p.
+        \end{aligned}
+    \]
+    Since \(A_i=0\) with probability \(1-p\) and \(A_i=1\) with probability \(p\),
+    \[
+        \begin{aligned}
+            \mathrm{E}[Z_i]   &= (1-p)\cdot 0+p(1-p)=p(1-p), \\
+            \mathrm{E}[Z_i^2] &= (1-p)\cdot 0^2+p(1-p)^2=p(1-p)^2 .
+        \end{aligned}
+    \]
+    The \(n\) draws are independent, so the variance of their average is
+    \[
+        \begin{aligned}
+            \operatorname{Var}\!\left(\frac{1}{n}\sum_{i=1}^n Z_i\right)
+            &= \frac{\mathrm{E}[Z_i^2]-(\mathrm{E}[Z_i])^2}{n} \\
+            &= \frac{p(1-p)^2-p^2(1-p)^2}{n} \\
+            &= \boxed{\frac{p(1-p)^3}{n}} .
+        \end{aligned}
+    \]
+    \item With baseline \(b\), let
+    \(Z_i=(r(A_i)-b)\,\partial_\theta\log\pi_\theta(A_i)\).
+    When \(A_i=0\),
+    \[
+        \partial_\theta\log\pi_\theta(0)
+        = \partial_\theta\bigl[-\log(1+e^\theta)\bigr]
+        = -\frac{e^\theta}{1+e^\theta}=-p.
+    \]
+    \[
+        Z_i = (r(0)-b)\,\partial_\theta\log\pi_\theta(0)
+            = (-b)(-p)=bp.
+    \]
+    When \(A_i=1\),
+    \[
+        Z_i = (r(1)-b)\,\partial_\theta\log\pi_\theta(1)
+            = (1-b)(1-p).
+    \]
+    Weighting each outcome by its probability gives
+    \[
+        \begin{aligned}
+            \mathrm{E}[Z_i]
+            &= (1-p)bp+p(1-b)(1-p)=p(1-p), \\
+            \mathrm{E}[Z_i^2]
+            &= (1-p)b^2p^2+p(1-b)^2(1-p)^2 .
+        \end{aligned}
+    \]
+
+    \[
+        \begin{aligned}
+            \operatorname{Var}\!\left(\frac{1}{n}\sum_{i=1}^{n}Z_i\right)
+            &= \frac{\mathrm{E}[Z_i^2]-(\mathrm{E}[Z_i])^2}{n} \\
+            &= \frac{p(1-p)}{n}\bigl[b^2p+(1-b)^2(1-p)-p(1-p)\bigr] \\
+            &= \boxed{\frac{p(1-p)(1-p-b)^2}{n}} .
+        \end{aligned}
+    \]
+    The mean is still \(p(1-p)\). The baseline changes the variance by
+    changing the gap between the two possible values of \(Z_i\).
+    \item Substituting \(b=p\) into part (b) gives
+    \[
+        \operatorname{Var}(\hat g_p)
+        = \boxed{\frac{p(1-p)(1-2p)^2}{n}} .
+    \]
+    Subtracting the unadjusted variance from part (a) gives
+    \[
+        \begin{aligned}
+            \operatorname{Var}(\hat g_p)-\operatorname{Var}(\hat g_0)
+            &= \frac{p(1-p)}{n}\bigl[(1-2p)^2-(1-p)^2\bigr] \\
+            &= \frac{p^2(1-p)(3p-2)}{n}.
+        \end{aligned}
+    \]
+    For \(0<p<1\), the sign is determined by \(3p-2\). The baseline lowers
+    the variance for \(p<2/3\), leaves it equal at \(p=2/3\), and raises
+    it for \(p>2/3\).
+\end{enumerate}
+
+\problem{grpo_experiments_standard_on_policy}{Use GRPO to improve OLMo-2-0425-1B performance on GSM8K}
+
+The four zero-shot \texttt{r1\_zero} runs used a learning rate of \(10^{-5}\)
+and 20 optimizer steps with 512 responses per step, for 10,240 responses per
+seed. Each group contained eight responses. Evaluation used 128 GSM8K test
+questions with a 384-token generation cap. An initial four-step pilot had
+zero validation accuracy and zero training reward. In the larger runs, each
+seed eventually sampled a correct response and showed a validation gain.
+
+\begin{center}
+\begin{tabular}{lrrrrr}
+    \hline
+    Seed & 0 & 1 & 2 & 3 & Mean \\
+    \hline
+    Initial accuracy (\%) & 0.0 & 0.0 & 0.0 & 0.0 & 0.0 \\
+    Final accuracy (\%) & 10.9 & 14.8 & 32.8 & 18.0 & 19.1 \\
+    \hline
+\end{tabular}
+\end{center}
+
+Final accuracy had a sample standard deviation of 9.6 percentage points.
+The mean stayed below the assignment's 25\% target. Mean training reward
+increased and token entropy declined. Mean validation format reward rose
+from 72.7\% to 84.0\%, and mean validation response length increased from
+101 to 116 tokens. Gradient norms increased as batches began to include
+correct responses, and the training loss generally became more negative.
+Figure~\ref{fig:grpo-baseline} shows the variation across all four seeds.
+
+For seed 2, the model initially answered 810 meters for a runner doing
+three 60-meter sprints three times a week. The final rollout computed
+nine sprints and returned \verb|<answer> 540 </answer>|. For another
+question, the initial rollout found the 160 sheep in Toulouse. The final
+rollout added the counts for all three cities and returned 260.
+
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[width=\linewidth]{writeup_figures/grpo-baseline.pdf}
+    \caption{Standard GRPO at \(10^{-5}\). Colors identify seeds throughout.
+    In the reward panels, solid lines show total reward and dashed lines
+    show format reward.}
+    \label{fig:grpo-baseline}
+\end{figure}
+
+\problem{grpo_learning_rate}{Tune the learning rate}
+
+The learning-rate sweep compares the same two seeds at each rate.
+
+\begin{center}
+\begin{tabular}{lrrr}
+    \hline
+    Learning rate & Seed 0 (\%) & Seed 1 (\%) & Mean (\%) \\
+    \hline
+    \(3\times10^{-6}\) & 0.0 & 0.0 & 0.0 \\
+    \(10^{-5}\)       & 10.9 & 14.8 & 12.9 \\
+    \(3\times10^{-5}\) & 43.8 & 39.8 & 41.8 \\
+    \hline
+\end{tabular}
+\end{center}
+
+Both \(3\times10^{-5}\) runs exceeded 25\% validation accuracy. Both
+\(3\times10^{-6}\) runs stayed at 0\% validation accuracy even though
+five training steps per seed had nonzero gradients. All six matched runs
+reached step 20 with finite metrics. The higher rate performed best over
+the 20-step budget for these two seeds.
+
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[width=0.78\linewidth]{writeup_figures/grpo-learning-rate.pdf}
+    \caption{Final validation accuracy across learning rates for the
+    two matched seeds.}
+    \label{fig:grpo-learning-rate}
+\end{figure}
+
+\problem{grpo_prompt_ablation}{Prompt ablation}
+
+To shorten the prompt sweep, I used seed 0 for each prompt at \(10^{-5}\).
+Each run used 20 steps with 512 responses per step. The comparison reuses
+seed 0 from the zero-shot \texttt{r1\_zero} baseline.
+% Add the before-and-after validation results when both remaining runs finish.
+
+\problem{think_about_length_normalization}{Think about length normalization}
+
+Dividing by sequence length averages the token gradients within each response.
+Two responses with the same advantage then have the same total coefficient
+magnitude across their tokens. A short answer gets more weight per token.
+This is useful when each answer should count equally regardless of how much
+reasoning it takes. With a fixed denominator, each token gets the same
+coefficient for a given advantage. A long response then contributes more
+terms, which can reinforce successful long reasoning and penalize unsuccessful
+long reasoning more strongly. The actual gradient also depends on the token
+gradients and how they add together. The sequence receives one reward in
+either case.
+
+\problem{think_about_rft}{Think about RFT}
+
+For one prompt, let \(R_j\in\{0,1\}\) be the reward and
+\(S_j=\nabla_\theta\log\pi_\theta(Y_j\mid x)\) the score of rollout \(j\).
+Since \(\mathrm{E}[S_j]=0\), for \(\bar R=G^{-1}\sum_k R_k\) we get
+\[
+    \mathrm{E}[\bar R S_j]
+    =\frac{1}{G}\mathrm{E}[R_jS_j]
+     +\frac{1}{G}\sum_{k\ne j}\mathrm{E}[R_k]\,\mathrm{E}[S_j]
+    =\frac{1}{G}\mathrm{E}[R_jS_j].
+\]
+With the same constant normalizer, the expected Dr.\ GRPO gradient is
+\((G-1)/G\) times the expected RFT gradient. RFT directly estimates the
+on-policy reward gradient up to the common factor \(G/Z\). The two expected
+gradients point in the same direction.
+
+The variance depends on the policy and reward. In the Bernoulli example from
+the earlier problem with \(Z=G\), the RFT estimator is
+\(\bar A(1-p)\) and the Dr.\ GRPO estimator is \(\bar A(1-\bar A)\).
+Expanding the latter around \(p\), the coefficient of \(\bar A-p\) is
+\(1-2p\). For large \(G\), the leading variance terms are
+\[
+    \operatorname{Var}(\hat g_{\mathrm{RFT}})
+    =\frac{p(1-p)^3}{G},
+    \qquad
+    \operatorname{Var}(\hat g_{\mathrm{Dr.\ GRPO}})
+    =\frac{p(1-p)(1-2p)^2}{G}+O(G^{-2}).
+\]
+Centering reduces this variance near \(p=1/2\) and can increase it when
+\(p\) is close to one. RFT is simple to use when the rollouts are being
+collected for supervised fine-tuning on verified successes. Dr.\ GRPO
+uses both successes and failures in a mixed group and assigns negative
+coefficients to the scores of wrong responses. A group with
+identical rewards makes no update under Dr.\ GRPO. RFT can still train
+on an all-correct group.
+
+\problem{derive_difficulty_reweightings}{Derive difficulty reweightings induced by different advantage normalizers}
+
+Write \(\eta(x)=\mathrm{E}_{\pi_\theta}[R\mid x]\) and
+\(S=\nabla_\theta\log\pi_\theta(Y\mid x)\). The score has conditional
+mean zero because \(\sum_y \pi_\theta(y\mid x)=1\). For \(Z=G\), the
+group mean tends to \(\eta(x)\) as \(G\to\infty\), and the centered
+gradient tends to
+\[
+    \mathrm{E}[(R-\eta(x))S\mid x]
+    =\mathrm{E}[RS\mid x]
+    =\nabla_\theta\eta(x).
+\]
+
+\begin{enumerate}[label=(\alph*)]
+    \item Dr.\ GRPO uses the centered gradient directly, so
+    \(\boxed{w(x)=1}\).
+
+    \item GRPO divides by the group standard deviation. For a binary
+    reward, the population standard deviation is
+    \(\sqrt{\eta(x)(1-\eta(x))}\), so
+    \[
+        \boxed{w(x)=\frac{1}{\sqrt{\eta(x)(1-\eta(x))}}}.
+    \]
+
+    \item MaxRL divides by the group mean. It converges to
+    \(\eta(x)\), so
+    \[
+        \boxed{w(x)=\frac{1}{\eta(x)}}.
+    \]
+\end{enumerate}
+
+
+\problem{think_about_advantage_normalization}{Think about advantage normalization}
+
+With no scaling after centering, the advantages stay on the original
+reward scale. This keeps the relative weights stable when a small group
+has an unreliable estimate of its mean or standard deviation. Dividing by
+the standard deviation makes the advantages have comparable spread
+across mixed groups. For binary rewards it amplifies prompts with success
+rates near zero or one, so a rare success or failure can have an outsized
+effect. Dividing by the mean amplifies rare successes more strongly.
+For example, in a group of eight with one success, the winning advantage
+is \(7/8\) with no scaling, close to \(2.5\) with sample standard
+deviation scaling, and \(7\) with mean scaling. Mean scaling can help
+learn from a hard problem once the model finds a correct answer. It also
+amplifies false positives from an imperfect grader. Groups with zero
+successes still contribute zero after centering.
+
+\problem{grpo_experiments_variants_on_policy}{Compare the performance of different RL algorithms}
+
+I skipped this comparison due to time and compute constraints.
+
+\problem{derive_surrogate_objectives}{Derive surrogate objectives for importance reweighting approaches}
+
+Assume a fixed even response length \(L\). Let \(\tilde\pi_{\theta,k}\)
+generate tokens at positions \(P_k=\{2k-1,2k\}\) using \(\pi_\theta\).
+It generates the other positions using \(\pi_0\). Both policies always
+condition on the realized prefix. The surrogate objective is
+\[
+    \boxed{
+    J_{\mathrm{pair}}(\theta)=
+    \mathrm{E}_{x\sim\rho}\!\left[
+    \sum_{k=1}^{L/2}
+    \mathrm{E}_{Y\sim\tilde\pi_{\theta,k}(\cdot\mid x)}[r(Y\mid x)]
+    \right]}.
+\]
+Only the token ratios at positions in \(P_k\) survive in the importance
+weight \(W_k\).
+\[
+    W_k(x,y)=\prod_{t\in P_k}
+        \frac{\pi_\theta(y_t\mid x,y_{<t})}
+             {\pi_0(y_t\mid x,y_{<t})},
+\]
+Thus the inner expectation equals
+\(\mathrm{E}_{Y\sim\pi_0}[W_k(x,Y)r(Y\mid x)]\).
+The sampling policy is fixed, and
+\[
+    \nabla_\theta W_k(x,y)=W_k(x,y)
+         \sum_{t\in P_k}\nabla_\theta\log\pi_\theta(y_t\mid x,y_{<t}).
+\]
+Substituting into \(\nabla_\theta J_{\mathrm{pair}}\) gives the stated
+pairwise estimator when averaged over prompts and rollouts.
+
+\problem{think_about_importance_reweighting}{Think about importance reweighting}
+
+Using no importance weights avoids variance from the ratios. Small policy
+changes on fresh rollouts keep the bias low. Stale rollouts increase it.
+
+Clipped token-level reweighting accounts for changes in the probability of
+the sampled token given its prefix. Its surrogate keeps the old policy at
+other positions. Clipping limits sharp changes at individual tokens and
+adds bias.
+
+GSPO clips the geometric mean of the token ratios and applies the same
+weight to every token in a response. The geometric mean limits ratio growth
+on long responses, which helps when the reward is sequence-level. It also
+changes the full importance-sampling objective and can let large shifts at
+individual tokens cancel.
+
+\problem{grpo_experiments_off_policy}{Compare the performance of different off-policy algorithms}
+
+I skipped this comparison due to time and compute constraints.
+
+\problem{try_your_own}{Try your own policy gradient estimator}
+
+I skipped this experiment due to time and compute constraints.
+
+\end{document}

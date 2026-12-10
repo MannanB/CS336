@@ -1,16 +1,27 @@
 # Local datasets and saved training state
 data/
+local-shared-data/
 checkpoints/
+*.warc
+*.warc.gz
+*.warc.wet
+*.warc.wet.gz
 *.ckpt
 *.pt
 *.pth
 *.safetensors
 !/assignment1-basics/tests/fixtures/**/*.pt
 
+# Local profiling artifacts
+/assignment2-systems/*.nsys-rep
+/assignment2-systems/benchmark.sqlite*
+/assignment2-systems/memory_snapshot_*.pickle
+
 # Generated documents and TeX intermediates
 /output/**
 !/output/**/
 !/output/**/*.pdf
+/output/git-history-backups*/
 *.aux
 *.fls
 *.fdb_latexmk

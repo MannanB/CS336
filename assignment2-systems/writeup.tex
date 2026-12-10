@@ -1,0 +1,809 @@
+\documentclass[11pt]{article}
+
+\usepackage[margin=1in]{geometry}
+\usepackage{amsmath, amssymb}
+\usepackage{enumitem}
+\usepackage{hyperref}
+\usepackage{pgfplots}
+\usepackage{graphicx} % In preamble
+\usepackage{subcaption}
+\pgfplotsset{compat=1.18}
+
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{6pt}
+
+\newcommand{\problem}[2]{
+    \section*{Problem (\texttt{\detokenize{#1}}): #2}
+    \hrule
+    \vspace{8pt}
+}
+
+\title{Assignment 1}
+\author{Mannan Bhardwaj}
+\date{\today}
+
+\begin{document}
+
+\maketitle
+
+\problem{benchmarking_script}{Benchmarking Script}
+
+\begin{enumerate}[label=(\alph*)]
+    \item \begin{table}[h]
+\centering
+\begin{tabular}{lccc}
+\hline
+Model & Forward (s) & Forward + Backward (s) & Full Step (s) \\
+\hline
+Small  & $0.071004 \pm 0.026344$ & $0.202435 \pm 0.025487$ & $0.246455 \pm 0.002182$ \\
+Medium & $0.209616 \pm 0.042601$ & $0.612898 \pm 0.020978$ & $0.816212 \pm 0.002751$ \\
+Large  & \multicolumn{3}{c}{Exceeded 16 GB VRAM} \\
+XL     & \multicolumn{3}{c}{Exceeded 16 GB VRAM} \\
+10B    & \multicolumn{3}{c}{Exceeded 16 GB VRAM} \\
+\hline
+\end{tabular}
+\caption{FP32 benchmark results (mean $\pm$ standard deviation).}
+\end{table}
+
+    \item Forward pass times are much slower, while the rest of the passes are fine. The warmup steps seem to be doing some startup steps on the GPU, and without them the forward pass must pay that cost. Even with 1-2 warmup steps, there still seems to be warmup to be done maybe from warming up caches/kernels.
+
+\end{enumerate}
+
+
+\problem{nsys_profile}{Nsight Systems Profiling}
+
+\begin{enumerate}[label=(\alph*)]
+
+    \item around 27 ms. This matches the python time pretty well
+
+    \item \texttt{volta\_sgemm\_128x32} with 60 percent of the usage. Its the same for bwd but only at 42 percent
+
+    \item They seem to both be element-wise multiplication kernels at 4 percent and 3 percent
+
+    \item With the optimizer it still looks pretty similar, but now element-wise add takes up 5 percent, which is a new third place. This makes a lot of sense though since the gradients/moments are accumulating. GEMM goes from ~80 percent to ~50 percent.
+
+    \item The ratio of runtimes of softmax and matmul is much smaller than the ratio of their FLOPs. Probably because softmax is memory bound, while matmul is compute bound so they end up with similar runtimes.
+
+\end{enumerate}
+
+\problem{mixed_precision_accumulation}{Mixed-Precision Accumulation}
+
+Keeping everything in float32 resutled in a remarkable accurate (to 4 decimal places) result, while the rest were pretty off. When the accumulator and the accumulated were fp16, it was around .05 off which actually isn't too bad considering half percision but obviously much worse. With the accumulator in fp32, though, it was actually way better which is probably why the optimizer states should be in fp32. upcasting fp16 to fp32 before adding doesn't change anything which is to be expected.
+
+\problem{benchmarking_mixed_precision}{Benchmarking Mixed Precision}
+
+\begin{enumerate}[label=(\alph*)]
+
+    \item Parameters are fp32, output of first feedforward is fp16, output of layernorm is fp32, predicted logits are fp16, loss is in fp32, gradients are fp32.
+
+    \item The squaring and square root are probably really senstive to fp16.  bf16 would probably solve underflow/overflow with the squaring, but it would be much less accurate, so we should keep it in fp32.
+
+    \item \begin{table}[h]
+\centering
+\begin{tabular}{lccc}
+\hline
+Model & Forward (s) & Forward + Backward (s) & Full Step (s) \\
+\hline
+Small  & $0.050147 \pm 0.069656$ & $0.093754 \pm 0.034999$ & $0.136270 \pm 0.005072$ \\
+Medium & $0.087624 \pm 0.082376$ & $0.230810 \pm 0.023900$ & $0.435413 \pm 0.003810$ \\
+Large  & \multicolumn{3}{c}{Exceeded 16 GB VRAM} \\
+XL     & \multicolumn{3}{c}{Exceeded 16 GB VRAM} \\
+10B    & \multicolumn{3}{c}{Exceeded 16 GB VRAM} \\
+\hline
+\end{tabular}
+\caption{Mixed precision benchmark results (mean $\pm$ standard deviation).}
+\end{table}
+
+At smaller sizes, the forward step isn't that much faster in mixed precision, which makes sense since the forward step for small is small GEMMs that aren't compute saturated. The rest of them get around half the time, which is a huge speedup. 
+
+\end{enumerate}
+
+\problem{memory_profiling}{Memory Profiling}
+
+\begin{figure}[h]
+    \centering
+    \begin{subfigure}{0.48\textwidth}
+        \centering
+        \includegraphics[width=\linewidth]{small_128_fwd.png}
+        \caption{Small, 128 ctx len, fwd}
+    \end{subfigure}
+    \hfill
+    \begin{subfigure}{0.48\textwidth}
+        \centering
+        \includegraphics[width=\linewidth]{small_128_fwd_bwd_opt.png}
+        \caption{Small, 128 ctx len, fwd+bwd+opt}
+    \end{subfigure}
+    \caption{Comparison of FP32 and mixed precision.}
+    \label{fig:comparison}
+\end{figure}
+
+You can clearly see in the forward pass each block adds a ton of memory. I assume that the majority of this is the NxN matrix in self-attention (which is 128*128 fp32 numbers), since the activations are comparatively small at 768 fp32 numbers. During the bwd pass these activations get released as they are consumed, but it looks like its quickly replaced by gradient memory.
+
+\begin{enumerate}[label=(\alph*)]
+    \item Mixed precision decreases the activation memory, but a majority if it is unchanged like the parameters, optimization states, etc
+
+    \item The largest allocation is tied at first for 23.9 MB. The stack trace says it doesn't know since it happened before the memory profilier is activated, so that means its definitely the parameters and optimizer states.
+
+\end{enumerate}
+
+\paragraph{Per-block Nsight memory profile}
+I queried the Nsight SQLite export for block 6 of the small FP32 model
+(batch size 4, context length 128). I matched the block's forward and backward
+NVTX sequence IDs and joined device allocations to frees by address and
+lifetime. Allocations made inside the forward block and freed in its backward
+interval accounted for \(49.590\,\mathrm{MiB}\). The five largest operator
+groups were:
+
+\begin{center}
+\begin{tabular}{lrr}
+\hline
+NVTX operator & Retained (MiB) & Share of retained memory \\
+\hline
+\texttt{aten::mul}     & 18.0 & 36.30\% \\
+\texttt{aten::einsum}  & 13.5 & 27.22\% \\
+\texttt{aten::sigmoid} &  6.0 & 12.10\% \\
+\texttt{aten::concat}  &  3.0 &  6.05\% \\
+\texttt{aten::exp}     &  3.0 &  6.05\% \\
+\hline
+\end{tabular}
+\end{center}
+\texttt{aten::div} tied for fifth at \(3.0\,\mathrm{MiB}\).
+
+The terminal totals from the trace query were:
+\begin{verbatim}
+Block 6, NVTX seq 4942-5110
+Block-local forward bytes freed in backward: 51998720
+Net change in live device bytes:             -15816704
+Earlier forward allocation freed:              1572864
+Backward bytes still live at phase end:       37754880
+\end{verbatim}
+The backward interval also freed a \(1.500\,\mathrm{MiB}\) allocation from an
+earlier forward block. Including that free, the gradient estimate is
+\[
+    \frac{51{,}998{,}720 + 1{,}572{,}864 - 15{,}816{,}704}{2^{20}}
+    = 36.006\,\mathrm{MiB}.
+\]
+This matches the expected FP32 parameter gradient size:
+\(4(4\cdot768^2 + 3\cdot768\cdot3072 + 2\cdot768) =
+37{,}754{,}880\) bytes, from four attention projections, three SwiGLU
+matrices, and two RMSNorm weight vectors.
+
+\problem{gradient_checkpointing}{Memory-Optimal Gradient Checkpointing }
+
+\begin{enumerate}[label=(\alph*)]
+    \item Since we are ignoring compute cost, we can recompute the entire
+    prefix preceding each block during backpropagation, giving us $O(1)$
+    activation memory at the cost of $O(N^2)$ compute. A more practical
+    solution is to split the model in half and recursively checkpoint each
+    half in a nested fashion. This gives us $O(\log N)$ peak activation
+    memory and $O(N \log N)$ compute, since there are $\log N$ levels of
+    recursion, each requiring $O(N)$ computation. The code would roughly
+    look like this:
+
+    \begin{verbatim}
+    def forward(x, blocks):
+        if len(blocks) == 1:
+            return blocks[0](x)
+
+        mid = len(blocks) // 2
+        x = checkpoint(lambda x: forward(x, blocks[:mid]), x)
+        x = checkpoint(lambda x: forward(x, blocks[mid:]), x)
+        return x
+    \end{verbatim}
+    
+
+    \item \item If we checkpoint every $k$ blocks, we need to store $N/k$
+checkpoint boundary activations and recompute up to $k$ blocks
+during the backward pass. Thus, assuming equal activation memory
+costs, the peak activation memory is proportional to
+
+\[
+M(k) = \frac{N}{k} + k.
+\]
+
+Minimizing this with respect to $k$ gives
+
+\[
+\frac{dM}{dk} = -\frac{N}{k^2} + 1 = 0
+\]
+
+\[
+k = \sqrt{N}.
+\]
+
+For the XL model with 48 blocks, this gives $k \approx 7$.
+Thus, checkpointing every 7 blocks should approximately minimize
+peak activation memory, giving $O(\sqrt{N})$ activation memory
+while maintaining $O(N)$ compute.
+
+\end{enumerate}
+
+
+
+\problem{pytorch_attention}{PyTorch Attention Benchmarking}
+
+I ran the existing unmasked attention implementation in FP32 on an NVIDIA
+RTX 2000 Ada Generation GPU with 15.58 GiB of device memory.
+The batch size was 8 and the inputs had no head dimension. I used five warm-up iterations and
+averaged 100 forward and 100 backward passes, synchronizing after each pass.
+Each backward pass used a fresh forward graph. The memory column is the
+live PyTorch allocation immediately before backward, including inputs,
+output, and other live allocations.
+
+\begin{center}
+\begin{tabular}{rrrrl}
+\hline
+$d$ & $L$ & Forward (ms) & Backward (ms) & Before backward (MiB) \\
+\hline
+16 & 256 & 0.267 & 0.446 & 20.9 \\
+16 & 1,024 & 2.129 & 5.295 & 82.8 \\
+16 & 4,096 & 32.752 & 82.045 & 1,050.6 \\
+16 & 8,192 & 130.182 & 329.357 & 4,133.0 \\
+16 & 16,384 & -- & -- & OOM (forward) \\
+32 & 256 & 0.270 & 0.561 & 21.5 \\
+32 & 1,024 & 2.125 & 5.320 & 85.3 \\
+32 & 4,096 & 32.941 & 82.529 & 1,060.6 \\
+32 & 8,192 & 130.980 & 330.782 & 4,153.0 \\
+32 & 16,384 & -- & -- & OOM (forward) \\
+64 & 256 & 0.278 & 0.500 & 22.8 \\
+64 & 1,024 & 2.234 & 5.432 & 90.3 \\
+64 & 4,096 & 33.348 & 83.177 & 1,080.6 \\
+64 & 8,192 & 133.669 & 334.238 & 4,193.0 \\
+64 & 16,384 & -- & -- & OOM (forward) \\
+128 & 256 & 0.280 & 0.581 & 25.3 \\
+128 & 1,024 & 2.343 & 5.638 & 100.3 \\
+128 & 4,096 & 35.734 & 86.247 & 1,120.6 \\
+128 & 8,192 & 143.456 & 347.421 & 4,273.0 \\
+128 & 16,384 & -- & -- & OOM (forward) \\
+\hline
+\end{tabular}
+\end{center}
+
+The first out-of-memory case at every tested embedding dimension was
+$L=16{,}384$, during forward. For the smallest embedding dimension that failed
+($d=16$), each FP32 $8\times L\times L$ score tensor needs
+$4\cdot 8\cdot 16{,}384^2=8$ GiB. Eager score scaling briefly needs both the
+matrix product and the scaled result, for 16 GiB. The three inputs plus
+the upstream gradient require another
+$4\cdot 4\cdot 8\cdot 16{,}384\cdot 16=32$ MiB in this benchmark, before
+any other CUDA allocations. Even the two score tensors alone exceed the
+GPU's available capacity.
+
+At fixed $d$, the inputs, output, and per-row softmax statistics grow
+linearly in $L$. The dominant saved tensors are the exponentiated logits
+and the normalized attention weights, which each have $8L^2$ elements.
+At $d=16$, increasing $L$ from 4,096 to 8,192 increased the measured
+pre-backward allocation from 1,050.6 to 4,133.0 MiB, close to a factor
+of four. A tiled attention implementation such as FlashAttention can
+avoid materializing the full score and probability matrices in GPU memory.
+It saves per-row normalization statistics and recomputes probability tiles
+during backward, making the saved activation memory linear in $L$ at
+fixed $d$.
+
+
+\problem{torch_compile}{Torch Compile}
+
+\paragraph{(a) Attention}
+I used TorchInductor to compile the same FP32 attention function and ran
+the same grid on the NVIDIA RTX 2000 Ada Generation. Each shape had five
+warm-up iterations before the 100 timed forward and backward passes.
+
+\begin{center}
+\begin{tabular}{rrrrrr}
+\hline
+ & & \multicolumn{2}{c}{Eager (ms)} & \multicolumn{2}{c}{Compiled (ms)} \\
+$d$ & $L$ & Forward & Backward & Forward & Backward \\
+\hline
+16 & 256 & 0.267 & 0.446 & 0.271 & 0.392 \\
+16 & 1,024 & 2.129 & 5.295 & 0.882 & 2.406 \\
+16 & 4,096 & 32.752 & 82.045 & 12.420 & 36.270 \\
+16 & 8,192 & 130.182 & 329.357 & 49.962 & 144.480 \\
+16 & 16,384 & \multicolumn{2}{c}{OOM (forward)} & \multicolumn{2}{c}{OOM (forward)} \\
+32 & 256 & 0.270 & 0.561 & 0.321 & 0.357 \\
+32 & 1,024 & 2.125 & 5.320 & 0.947 & 2.484 \\
+32 & 4,096 & 32.941 & 82.529 & 12.724 & 37.012 \\
+32 & 8,192 & 130.980 & 330.782 & 50.962 & 146.350 \\
+32 & 16,384 & \multicolumn{2}{c}{OOM (forward)} & \multicolumn{2}{c}{OOM (forward)} \\
+64 & 256 & 0.278 & 0.500 & 0.259 & 0.375 \\
+64 & 1,024 & 2.234 & 5.432 & 0.926 & 2.480 \\
+64 & 4,096 & 33.348 & 83.177 & 13.156 & 38.082 \\
+64 & 8,192 & 133.669 & 334.238 & 54.405 & 152.379 \\
+64 & 16,384 & \multicolumn{2}{c}{OOM (forward)} & \multicolumn{2}{c}{OOM (forward)} \\
+128 & 256 & 0.280 & 0.581 & 0.208 & 0.270 \\
+128 & 1,024 & 2.343 & 5.638 & 1.276 & 2.802 \\
+128 & 4,096 & 35.734 & 86.247 & 15.844 & 41.546 \\
+128 & 8,192 & 143.456 & 347.421 & 66.846 & 166.087 \\
+128 & 16,384 & \multicolumn{2}{c}{OOM (forward)} & \multicolumn{2}{c}{OOM (forward)} \\
+\hline
+\end{tabular}
+\end{center}
+
+At $d=64$ and $L=8{,}192$, the eager-to-compiled speedup was
+2.46$\times$ for forward and 2.19$\times$ for backward.
+
+\paragraph{(b) Transformer}
+I used the small FP32 Transformer ($d=768$, 12 layers, 12 heads,
+feed-forward width 3,072) with batch size 4, context length 256, and
+vocabulary size 10,000 on the same GPU. Both modes used five full
+training steps to warm up and ten timed iterations per phase, with
+synchronization after each iteration. I compiled the model and left
+the loss and AdamW optimizer in eager mode.
+
+\begin{center}
+\begin{tabular}{lrrr}
+\hline
+Phase & Eager (ms) & Compiled (ms) & Speedup \\
+\hline
+Forward & 62.006 & 52.385 & 1.18$\times$ \\
+Forward + backward & 196.673 & 166.444 & 1.18$\times$ \\
+Forward + backward + optimizer & 250.703 & 219.349 & 1.14$\times$ \\
+\hline
+\end{tabular}
+\end{center}
+
+Forward time decreased by 15.5\%, forward plus backward time decreased by 15.4\%, and the full training step time decreased by 12.5\%.
+
+
+\problem{flash_benchmarking}{FlashAttention Benchmarking}
+
+Batch size 1, causal masking, and one RTX PRO 6000 Blackwell 24 GB MIG
+slice. The Triton variant uses a Triton forward kernel and recomputes
+probabilities in PyTorch query tiles during backward. Medians are from
+\texttt{triton.testing.do\_bench}. Backward-only timings reuse a forward
+graph built before timing. OOM denotes an explicit CUDA out-of-memory error.
+NVML denotes an allocator failure involving NVML on this instance.
+
+\clearpage
+\paragraph{BFLOAT16}
+
+\begin{center}
+\small
+\begin{tabular}{rrrrrrrr}
+\hline
+ & & \multicolumn{3}{c}{PyTorch (ms)} & \multicolumn{3}{c}{Triton variant (ms)} \\
+$d$ & $L$ & Fwd & Bwd & Fwd+Bwd & Fwd & Bwd & Fwd+Bwd \\
+\hline
+16 & 128 & 0.030 & 0.049 & 0.067 & 0.010 & 0.076 & 0.076 \\
+16 & 256 & 0.033 & 0.057 & 0.598 & 0.014 & 0.153 & 0.221 \\
+16 & 512 & 0.053 & 0.087 & 0.113 & 0.020 & 0.120 & 0.202 \\
+16 & 1,024 & 0.084 & 0.151 & 0.371 & 0.035 & 0.199 & 0.214 \\
+16 & 2,048 & 0.212 & 0.483 & 0.641 & 0.057 & 0.407 & 0.562 \\
+16 & 4,096 & 1.263 & 2.977 & 4.176 & 0.096 & 2.428 & 1.360 \\
+16 & 8,192 & 5.499 & 12.173 & 17.588 & 0.187 & 4.530 & 4.719 \\
+16 & 16,384 & 21.680 & 48.374 & 69.950 & 0.412 & 23.016 & 23.417 \\
+16 & 32,768 & 86.285 & 193.130 & 279.383 & 1.062 & 105.781 & 106.793 \\
+16 & 65,536 & NVML & NVML & NVML & 3.639 & 442.663 & 446.204 \\
+\hline
+32 & 128 & 0.030 & 0.048 & 0.067 & 0.012 & 0.080 & 0.174 \\
+32 & 256 & 0.034 & 0.055 & 0.242 & 0.016 & 0.083 & 0.187 \\
+32 & 512 & 0.046 & 0.081 & 0.722 & 0.022 & 0.105 & 0.112 \\
+32 & 1,024 & 0.087 & 0.152 & 0.543 & 0.039 & 0.473 & 0.206 \\
+32 & 2,048 & 0.213 & 0.491 & 0.652 & 0.059 & 0.942 & 0.451 \\
+32 & 4,096 & 1.268 & 2.986 & 4.191 & 0.122 & 1.270 & 1.365 \\
+32 & 8,192 & 5.508 & 12.237 & 17.657 & 0.228 & 4.721 & 4.917 \\
+32 & 16,384 & 21.693 & 48.340 & 69.942 & 0.506 & 23.650 & 24.107 \\
+32 & 32,768 & 87.375 & 193.896 & 281.309 & 1.524 & 107.636 & 109.139 \\
+32 & 65,536 & NVML & NVML & NVML & 5.354 & 450.011 & 455.294 \\
+\hline
+64 & 128 & 0.031 & 0.049 & 0.529 & 0.014 & 0.080 & 0.082 \\
+64 & 256 & 0.034 & 0.056 & 0.283 & 0.023 & 0.083 & 0.174 \\
+64 & 512 & 0.047 & 0.082 & 0.449 & 0.033 & 0.113 & 0.162 \\
+64 & 1,024 & 0.090 & 0.167 & 0.214 & 0.059 & 0.209 & 0.252 \\
+64 & 2,048 & 0.222 & 0.525 & 0.699 & 0.114 & 0.494 & 0.584 \\
+64 & 4,096 & 1.267 & 3.023 & 4.196 & 0.210 & 2.268 & 1.622 \\
+64 & 8,192 & 5.534 & 12.246 & 17.716 & 0.417 & 5.240 & 5.614 \\
+64 & 16,384 & 21.717 & 48.415 & 70.047 & 0.938 & 25.254 & 26.137 \\
+64 & 32,768 & 88.476 & 195.006 & 283.475 & 2.820 & 112.697 & 115.502 \\
+64 & 65,536 & NVML & NVML & NVML & 9.960 & 478.695 & 488.610 \\
+\hline
+128 & 128 & 0.032 & 0.051 & 0.340 & 0.016 & 0.193 & 0.175 \\
+128 & 256 & 0.036 & 0.058 & 0.344 & 0.025 & 0.134 & 0.101 \\
+128 & 512 & 0.049 & 0.087 & 0.676 & 0.039 & 0.130 & 0.153 \\
+128 & 1,024 & 0.094 & 0.180 & 0.557 & 0.079 & 0.425 & 0.323 \\
+128 & 2,048 & 0.228 & 0.516 & 0.701 & 0.130 & 0.658 & 0.756 \\
+128 & 4,096 & 1.330 & 3.136 & 4.393 & 0.250 & 2.014 & 2.211 \\
+128 & 8,192 & 5.605 & 12.380 & 17.924 & 0.600 & 7.178 & 7.730 \\
+128 & 16,384 & 21.972 & 48.950 & 70.815 & 1.842 & 31.927 & 33.683 \\
+128 & 32,768 & 89.379 & 196.085 & 285.540 & 6.566 & 136.659 & 143.190 \\
+128 & 65,536 & NVML & NVML & NVML & 25.133 & 576.087 & 601.187 \\
+\hline
+\end{tabular}
+\end{center}
+\clearpage
+\paragraph{FLOAT32}
+
+\begin{center}
+\small
+\begin{tabular}{rrrrrrrr}
+\hline
+ & & \multicolumn{3}{c}{PyTorch (ms)} & \multicolumn{3}{c}{Triton variant (ms)} \\
+$d$ & $L$ & Fwd & Bwd & Fwd+Bwd & Fwd & Bwd & Fwd+Bwd \\
+\hline
+16 & 128 & 0.034 & 0.062 & 0.179 & 0.012 & 0.056 & 0.151 \\
+16 & 256 & 0.038 & 0.079 & 0.652 & 0.018 & 0.149 & 0.211 \\
+16 & 512 & 0.060 & 0.099 & 0.344 & 0.027 & 0.099 & 0.131 \\
+16 & 1,024 & 0.105 & 0.205 & 0.257 & 0.053 & 0.271 & 0.455 \\
+16 & 2,048 & 0.371 & 1.090 & 1.402 & 0.086 & 0.903 & 0.458 \\
+16 & 4,096 & 2.626 & 5.963 & 8.508 & 0.167 & 1.182 & 1.336 \\
+16 & 8,192 & 10.388 & 23.515 & 33.832 & 0.332 & 4.498 & 4.843 \\
+16 & 16,384 & 41.484 & 93.629 & 135.067 & 1.014 & 22.979 & 23.956 \\
+16 & 32,768 & 189.052 & NVML & NVML & 3.473 & 105.697 & 109.193 \\
+16 & 65,536 & NVML & NVML & NVML & 12.932 & 442.532 & 455.412 \\
+\hline
+32 & 128 & 0.034 & 0.055 & 0.554 & 0.016 & 0.058 & 0.068 \\
+32 & 256 & 0.040 & 0.064 & 0.242 & 0.024 & 0.065 & 0.113 \\
+32 & 512 & 0.056 & 0.094 & 0.126 & 0.037 & 0.087 & 0.112 \\
+32 & 1,024 & 0.108 & 0.211 & 0.268 & 0.068 & 0.166 & 0.221 \\
+32 & 2,048 & 0.370 & 1.101 & 1.414 & 0.129 & 0.391 & 0.503 \\
+32 & 4,096 & 2.630 & 5.966 & 8.517 & 0.248 & 1.243 & 1.470 \\
+32 & 8,192 & 10.415 & 23.509 & 33.868 & 0.606 & 4.742 & 5.278 \\
+32 & 16,384 & 41.572 & 93.910 & 135.457 & 1.900 & 23.558 & 25.418 \\
+32 & 32,768 & 189.077 & NVML & NVML & 6.587 & 107.618 & 114.120 \\
+32 & 65,536 & NVML & NVML & NVML & 24.592 & 449.547 & 474.144 \\
+\hline
+64 & 128 & 0.035 & 0.059 & 0.571 & 0.021 & 0.060 & 0.074 \\
+64 & 256 & 0.040 & 0.064 & 0.105 & 0.034 & 0.063 & 0.089 \\
+64 & 512 & 0.062 & 0.102 & 0.332 & 0.061 & 0.118 & 0.144 \\
+64 & 1,024 & 0.118 & 0.229 & 0.569 & 0.122 & 0.268 & 0.440 \\
+64 & 2,048 & 0.391 & 1.118 & 1.502 & 0.208 & 0.822 & 0.655 \\
+64 & 4,096 & 2.696 & 6.051 & 8.673 & 0.432 & 1.427 & 1.828 \\
+64 & 8,192 & 10.678 & 23.859 & 34.469 & 1.056 & 5.157 & 6.241 \\
+64 & 16,384 & 42.734 & 95.210 & 137.941 & 3.342 & 25.126 & 28.433 \\
+64 & 32,768 & 189.566 & NVML & NVML & 11.730 & 112.430 & 124.123 \\
+64 & 65,536 & NVML & NVML & NVML & 44.039 & 478.201 & 522.206 \\
+\hline
+128 & 128 & 0.038 & 0.060 & 0.559 & 0.024 & 0.083 & 0.094 \\
+128 & 256 & 0.044 & 0.069 & 0.394 & 0.039 & 0.076 & 0.101 \\
+128 & 512 & 0.068 & 0.113 & 0.212 & 0.070 & 0.113 & 0.168 \\
+128 & 1,024 & 0.137 & 0.257 & 0.378 & 0.123 & 0.244 & 0.348 \\
+128 & 2,048 & 0.460 & 1.232 & 1.688 & 0.241 & 0.632 & 0.846 \\
+128 & 4,096 & 2.871 & 6.301 & 9.135 & 0.567 & 1.959 & 2.498 \\
+128 & 8,192 & 11.445 & 24.971 & 36.389 & 1.723 & 7.051 & 8.728 \\
+128 & 16,384 & 45.212 & 99.296 & 144.458 & 5.853 & 31.734 & 37.523 \\
+128 & 32,768 & 178.961 & NVML & NVML & 21.622 & 136.162 & 157.704 \\
+128 & 65,536 & NVML & NVML & NVML & 91.566 & 574.560 & 664.172 \\
+\hline
+\end{tabular}
+\end{center}
+
+\textit{Writing here.}
+
+
+
+
+
+\problem{all_reduce_benchmarking}{All-Reduce Benchmarking}
+
+Single-node NCCL using RTX PRO 6000 Blackwell 24 GB MIG slices and
+FP32 buffers. Five warm-ups and twenty measured iterations per size
+and rank count. Times are means of the slowest rank per iteration.
+One rank provides a no-peer baseline.
+
+\begin{center}
+\begin{tabular}{rrr}
+\hline
+Payload (MB) & 1 GPU (ms) & 2 GPUs (ms) \\
+\hline
+1 & 0.0519 & 0.1450 \\
+10 & 0.0286 & 0.5290 \\
+100 & 0.0295 & 4.7895 \\
+1,000 & 0.0277 & 47.1467 \\
+\hline
+\end{tabular}
+\end{center}
+
+\textit{Writing here.}
+
+\problem{naive_ddp_benchmarking}{Naive DDP Benchmarking}
+
+Using two RTX PRO 6000 Blackwell 24 GB MIG. The run used the Large FP32 model
+(\(d=1280\), 36 layers, 20 heads, feed-forward width 5120), two examples
+per rank, context length 512, vocabulary size 10,000, and AdamW.
+Five warm-up steps preceded ten measured steps.
+
+\begin{center}
+\begin{tabular}{lrrr}
+\hline
+Model & Step (ms) & Gradient synchronization (ms) & Share \\
+\hline
+Large & 1229.927 & 206.894 & 16.82\% \\
+\hline
+\end{tabular}
+\end{center}
+
+The benchmarking setup is similar to the one I used for the other benchmarking assignments. I used argparse to intake configs, and then used a batch script to run the benchmarks at whatever config required. The other data is in the table above.
+
+
+\problem{minimal_ddp_flat_benchmarking}{Minimal DDP with Flat Gradients}
+
+Both runs used the Large FP32 configuration on two 24 GB Blackwell MIG
+slices, with batch size 2 per rank, context length 512, and vocabulary
+size 10,000. The comparison uses fresh measurements with expandable CUDA
+allocator segments and peer-to-peer transport disabled in both runs. The synchronization time for the flat
+buffer includes packing, the single all-reduce, averaging, and copying
+the reduced gradients back to the parameters.
+
+\begin{center}
+\begin{tabular}{lrrr}
+\hline
+Gradient reduction & Step (ms) & Synchronization (ms) & Share \\
+\hline
+Per parameter & 1229.565 & 201.998 & 16.43\% \\
+Flat buffer & 1279.122 & 253.330 & 19.81\% \\
+\hline
+\end{tabular}
+\end{center}
+
+Surprisingly, the flat buffer takes longer overall. I think the memory transfer itself might be faster, but copying all the data into the flat buffer actually makes it slower. Perhaps at larger sizes the copying overhead will be less than the reduced communication overhead.
+
+
+\problem{ddp_overlap_individual_parameters_benchmarking}{Overlapped DDP Benchmarking}
+
+All three runs used the Large FP32 Transformer on one node with two
+24 GB Blackwell MIG slices. They used the same NCCL and allocator settings,
+batch size 2 per rank, context length 512, and vocabulary size 10,000.
+The times below exclude profiling and average ten measured steps after
+five warm-up steps.
+
+\begin{center}
+\begin{tabular}{lr}
+\hline
+Gradient reduction & Training step (ms) \\
+\hline
+Per parameter, after backward & 1229.565 \\
+Flat buffer, after backward & 1279.122 \\
+Per parameter, overlapped & 1078.289 \\
+\hline
+\end{tabular}
+\end{center}
+
+Per parameter is slower by around the same amount of time that weight synchroniztatin took (look at the above tables it was 200 ms) which means that overlapping definitely helped a lot and made it so that most of the transfer happened during computation.
+
+\paragraph{Nsight Systems traces}
+\begin{figure}[htbp]
+    \centering
+    \begin{subfigure}{\linewidth}
+        \includegraphics[width=\linewidth]{ddp-independant.png}
+        \caption{Individual gradient all-reduces after backward.}
+    \end{subfigure}
+    \par\medskip
+    \begin{subfigure}{\linewidth}
+        \includegraphics[width=\linewidth]{ddp-overlap.png}
+        \caption{Individual gradient all-reduces overlapping backward compute.}
+    \end{subfigure}
+    \caption{Nsight Systems traces for individual gradient reductions.}
+\end{figure}
+
+
+\problem{optimizer_state_sharding_accounting}{Optimizer State Sharding}
+
+Both runs used the Large FP32 Transformer on two 24 GB Blackwell MIG
+slices, with batch size 2 per rank, context length 512, vocabulary size
+10,000, AdamW, and individual gradient all-reduces. XL exceeded the
+per-rank memory budget for the unsharded setup.
+
+\paragraph{(a) Memory}
+All values are in GiB of PyTorch CUDA allocations. Peaks are measured
+separately for initialization, the first forward/backward and gradient
+synchronization, and the first optimizer step. The component columns
+describe live memory at the checkpoint. Other includes live allocations
+outside the parameter, gradient, and optimizer-state tensors.
+
+\begin{center}
+\small
+\begin{tabular}{llrrrrrrr}
+\hline
+Phase & Mode & Rank & Peak & Live & Params & Grads & State & Other \\
+\hline
+Init. & Unsharded & 0 & 3.61 & 3.61 & 3.61 & 0.00 & 0.00 & 0.00 \\
+Init. & Unsharded & 1 & 3.61 & 3.61 & 3.61 & 0.00 & 0.00 & 0.00 \\
+Init. & Sharded & 0 & 3.61 & 3.61 & 3.61 & 0.00 & 0.00 & 0.00 \\
+Init. & Sharded & 1 & 3.61 & 3.61 & 3.61 & 0.00 & 0.00 & 0.00 \\
+\hline
+Before step & Unsharded & 0 & 11.90 & 7.24 & 3.61 & 3.61 & 0.00 & 0.02 \\
+Before step & Unsharded & 1 & 11.90 & 7.24 & 3.61 & 3.61 & 0.00 & 0.02 \\
+Before step & Sharded & 0 & 11.90 & 7.24 & 3.61 & 3.61 & 0.00 & 0.02 \\
+Before step & Sharded & 1 & 11.90 & 7.24 & 3.61 & 3.61 & 0.00 & 0.02 \\
+\hline
+After step & Unsharded & 0 & 14.70 & 14.46 & 3.61 & 3.61 & 7.22 & 0.02 \\
+After step & Unsharded & 1 & 14.70 & 14.46 & 3.61 & 3.61 & 7.22 & 0.02 \\
+After step & Sharded & 0 & 10.97 & 10.85 & 3.61 & 3.61 & 3.61 & 0.02 \\
+After step & Sharded & 1 & 11.09 & 10.85 & 3.61 & 3.61 & 3.61 & 0.02 \\
+\hline
+\end{tabular}
+\end{center}
+
+The optimizer states are split between each GPU. That means after the backward step, usually each GPU would have a 7.22 GB optimizer state, but with sharding it is halved. Each GPU then only updates the parameters it has the states for, and then the GPUs share their updated parameters with each other.
+
+\paragraph{(b) Training speed}
+The first step captured memory. Five warm-up steps followed, then ten
+steps were timed. Each step uses the slower rank's wall time.
+
+\begin{center}
+\begin{tabular}{lr}
+\hline
+Optimizer state & Mean training step (ms) \\
+\hline
+Unsharded & 1228.033 \\
+Sharded & 1160.260 \\
+\hline
+\end{tabular}
+\end{center}
+
+It is slightly faster which makes sense because each GPU is doing half the work it would usually do to update gradients. It looks like we were compute bound and not yet memory bound at this model size.
+
+\paragraph{(c) Comparison with ZeRO Stage 1}
+In our implementation, each GPU gets all of the gradients from every other GPU, even though its only updated a subset of them. ZeRO stage 1 avoids this extra traffic.
+
+\problem{fsdp_accounting}{FSDP Accounting}
+
+\paragraph{(a) Expected peak savings}
+XL model-state accounting in GiB per rank, using FP32 parameters, gradients,
+and AdamW moments. For FSDP, the table uses the larger shard and includes
+replicated parameters. Activations, transient buffers, and allocator overhead
+are excluded.
+
+\begin{center}
+\begin{tabular}{lrrr}
+\hline
+Component & Replicated & FSDP & Savings \\
+\hline
+Parameters & 12.69 & 6.35 & 6.35 \\
+Gradients & 12.69 & 6.35 & 6.35 \\
+AdamW moments & 25.38 & 12.69 & 12.69 \\
+Total & 50.77 & 25.38 & 25.38 \\
+\hline
+\end{tabular}
+\end{center}
+
+Around half, which makes sense because literally every part of the model is now being split between two GPUs
+
+\paragraph{(b) XL weight all-gather profile}
+Two RTX PRO 6000 Blackwell 24 GB MIG slices, BF16 compute with FP32
+master shards, batch size 2 per rank, context length 512, and vocabulary
+size 10,000. Values come from two instrumented forward passes after two
+warm-ups. Wait events bracket the CUDA stream dependency for the gather
+and exclude weight concatenation. These are forward-only measurements.
+
+\begin{center}
+\begin{tabular}{rrrrr}
+\hline
+Rank & Mean forward (ms) & Median wait (ms) & Max wait (ms) & Forward peak (GiB) \\
+\hline
+0 & 359.18 & 0.002 & 2.145 & 14.96 \\
+1 & 359.17 & 0.007 & 2.121 & 14.96 \\
+\hline
+\end{tabular}
+\end{center}
+
+It doesn't look like the all gather finishes always before the layer starts. The wait-for-weights in nsight starts and ends after the layer that needs those weights start.
+
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[width=\linewidth]{fdsp.png}
+    \caption{Nsight Systems trace of weight all-gathers during the XL FSDP forward pass.}
+\end{figure}
+
+\problem{alternate_ring_all_reduce}{Alternate Ring All-Reduce}
+
+\[
+T=\frac{(N-1)S}{W}.
+\]
+Each GPU sends one full \(S\)-byte tensor per round, and there are \(N-1\) rounds.
+
+\problem{data_parallel_calcs}{Data Parallel Calculations}
+
+\begin{enumerate}[label=(\alph*)]
+    \item Backward takes \(12BDD_{\mathrm{FF}}/N_{\mathrm{DP}}\) FLOPs per GPU.
+    There are six matmuls, each costing \(2(B/N_{\mathrm{DP}})DD_{\mathrm{FF}}\) FLOPs.
+    \item Backward communication takes
+    \[
+        T_{\mathrm{comm}}=\frac{12DD_{\mathrm{FF}}}{W}
+        \frac{N_{\mathrm{DP}}-1}{N_{\mathrm{DP}}}.
+    \]
+    We all-reduce three gradient matrices of \(2DD_{\mathrm{FF}}\) bytes each,
+    and a ring all-reduce costs twice a ring all-gather.
+    \item We stay compute-bound when \(N_{\mathrm{DP}}\le 1+BW/C\).
+    This comes from setting communication time less than or equal to backward FLOPs divided by \(C\).
+\end{enumerate}
+
+\problem{fsdp_calcs}{Fully Sharded Data Parallel Calculations}
+
+\begin{enumerate}[label=(\alph*)]
+    \item Forward takes \(6BDD_{\mathrm{FF}}/N_{\mathrm{FSDP}}\) FLOPs per GPU
+    because there are three matmuls on the local batch.
+    Backward takes \(12BDD_{\mathrm{FF}}/N_{\mathrm{FSDP}}\) FLOPs per GPU
+    because it does six matmuls on that same batch.
+    \item The communication times are
+    \[
+        T_{\mathrm{fwd}}=\frac{6DD_{\mathrm{FF}}}{W}
+        \frac{N_{\mathrm{FSDP}}-1}{N_{\mathrm{FSDP}}},
+        \qquad
+        T_{\mathrm{bwd}}=\frac{12DD_{\mathrm{FF}}}{W}
+        \frac{N_{\mathrm{FSDP}}-1}{N_{\mathrm{FSDP}}}.
+    \]
+    Forward all-gathers the three weights.
+    Backward all-gathers them again and reduce-scatters the three gradients.
+    \item Forward stays compute-bound when \(N_{\mathrm{FSDP}}\le 1+BW/C\),
+    found by comparing the weight all-gather with the three forward matmuls.
+    Backward has the same bound, \(N_{\mathrm{FSDP}}\le 1+BW/C\), because
+    it doubles both the compute and communication.
+\end{enumerate}
+
+\problem{tp_calcs}{Tensor Parallel Calculations}
+
+\begin{enumerate}[label=(\alph*)]
+    \item Each rank uses the same \(dy\), since the forward all-reduce gives
+    each rank the same output. Rank \(i\) computes
+    \begin{align*}
+        dz^{(i)} &= dy(W_3^{(i)})^\top,\\
+        dx_2^{(i)} &= dz^{(i)}\odot f(x_1^{(i)}),\\
+        dx_1^{(i)} &= dz^{(i)}\odot f'(x_1^{(i)})\odot x_2^{(i)},\\
+        dW_3^{(i)} &= (z^{(i)})^\top dy,\\
+        dW_2^{(i)} &= x^\top dx_2^{(i)},\\
+        dW_1^{(i)} &= x^\top dx_1^{(i)},\\
+        dx &= \operatorname{AllReduce}_{\mathrm{sum}}\!
+            \left(dx_1^{(i)}(W_1^{(i)})^\top+dx_2^{(i)}(W_2^{(i)})^\top\right).
+    \end{align*}
+    \item Forward takes \(6BDD_{\mathrm{FF}}/N_{\mathrm{TP}}\) FLOPs per GPU
+    from three matmuls on a shard of width \(D_{\mathrm{FF}}/N_{\mathrm{TP}}\).
+    Backward takes \(12BDD_{\mathrm{FF}}/N_{\mathrm{TP}}\) FLOPs per GPU
+    from six matmuls on that same shard.
+    \item Both passes take
+    \[
+        T_{\mathrm{comm}}=\frac{4BD}{W}\frac{N_{\mathrm{TP}}-1}{N_{\mathrm{TP}}}.
+    \]
+    Forward all-reduces \(y\), which has shape \(B\times D\).
+    Backward all-reduces \(dx\), which has the same shape.
+    \item The compute-bound thresholds are
+    \[
+        N_{\mathrm{TP,fwd}}\le 1+\frac{3D_{\mathrm{FF}}W}{2C},
+        \qquad
+        N_{\mathrm{TP,bwd}}\le 1+\frac{3D_{\mathrm{FF}}W}{C}.
+    \]
+    The forward bound compares one all-reduce with three matmuls.
+    Backward does twice the compute for the same communication, so it can scale further.
+\end{enumerate}
+
+\problem{fsdp_tp_calcs}{2D Parallelism Calculations}
+
+\begin{enumerate}[label=(\alph*)]
+    \item Forward takes \(6BDD_{\mathrm{FF}}/(N_{\mathrm{FSDP}}N_{\mathrm{TP}})\)
+    FLOPs per GPU. FSDP splits the batch and TP splits the FFN width, so each
+    of the three matmuls gets smaller along both axes.
+    \item With overlap, forward communication takes
+    \[
+        T_{\mathrm{comm}}=\max\!\left(
+        \frac{6DD_{\mathrm{FF}}}{WN_{\mathrm{TP}}}
+        \frac{N_{\mathrm{FSDP}}-1}{N_{\mathrm{FSDP}}},
+        \frac{4BD}{WN_{\mathrm{FSDP}}}
+        \frac{N_{\mathrm{TP}}-1}{N_{\mathrm{TP}}}
+        \right).
+    \]
+    The slower collective determines the time: FSDP gathers the TP weight
+    shards and TP all-reduces the output for the local batch.
+    \item Let \(a=BW/C\) and \(b=3D_{\mathrm{FF}}W/(2C)\).
+    Comparing each term in the max with compute time gives
+    \(N_{\mathrm{FSDP}}-1\le a\) and \(N_{\mathrm{TP}}-1\le b\).
+    We can max out both independently, so
+    \[
+        N\le (1+a)(1+b).
+    \]
+    \item When the collectives share the network, their times add.
+    Dividing by compute time gives one shared budget:
+    \[
+        \frac{N_{\mathrm{FSDP}}-1}{a}+\frac{N_{\mathrm{TP}}-1}{b}\le 1.
+    \]
+    Give a fraction \(u\) of that budget to FSDP and \(1-u\) to TP.
+    Then the device count is \((1+au)(1+b(1-u))\).
+    This is a concave quadratic, so its maximum is at the stationary point
+    clamped to \([0,1]\):
+    \[
+        u_*=\min\!\left(1,\max\!\left(0,\frac{ab+a-b}{2ab}\right)\right),
+        \qquad N\le (1+au_*)(1+b(1-u_*)).
+    \]
+    If the stationary point is inside the interval, this simplifies to
+    \(N\le (ab+a+b)^2/(4ab)\).
+\end{enumerate}
+
+\end{document}
